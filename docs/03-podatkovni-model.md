@@ -62,3 +62,15 @@
 3. **Dogodek** (`id`, `naslov`, `opis`, `lokacija`, `datum_zacetka`, `datum_konca`, `rok_prijave`, `max_udelezencev`, `status`, `organizacija_id`, `kategorija_id`)
 4. **Prijava** (`id`, `uporabnik_id`, `dogodek_id`, `datum_prijave`, `status`, `mesto_na_cakalni_listi`)
 5. **Kategorija** (`id`, `naziv`, `opis`)
+
+## 8. Uporabniški računi v implementaciji
+
+Od [ADR 0006](adr/0006-lastna-avtentikacija-jwt.md) prijavne podatke hrani aplikacija sama v tabeli `accounts`:
+
+- `id` – primarni ključ (UUID) in vrednost `sub` v prijavnem žetonu JWT
+- `email` – enolični e-poštni naslov za prijavo
+- `password_hash` – geslo, zgoščeno s funkcijo scrypt in naključno soljo
+- `role` – `PARTICIPANT` ali `ORGANIZER`
+- `created_at` – datum ustvaritve računa
+
+Profil udeleženca (`users`) in profil organizacije (`organizations`) se na račun sklicujeta s tujim ključem `account_id`. Prijave se na udeleženca sklicujejo prek `user_account_id`, dogodki na organizacijo pa prek `organization_account_id`.
