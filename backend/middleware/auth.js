@@ -1,11 +1,4 @@
-
-const josePromise = import("jose");
-
-const KEYCLOAK_ISSUER =
-  process.env.KEYCLOAK_ISSUER ||
-  "http://localhost:8081/realms/EventFlow";
-
-let jwks;
+const { verifyToken } = require("../auth");
 
 async function authenticateToken(req, res, next) {
   try {
@@ -18,28 +11,15 @@ async function authenticateToken(req, res, next) {
     }
 
     const token = authHeader.split(" ")[1];
-
-    const { createRemoteJWKSet, jwtVerify } = await josePromise;
-
-    if (!jwks) {
-      jwks = createRemoteJWKSet(
-        new URL(
-          `${KEYCLOAK_ISSUER}/protocol/openid-connect/certs`
-        )
-      );
-    }
-
-    const { payload } = await jwtVerify(token, jwks, {
-      issuer: KEYCLOAK_ISSUER
-    });
+    const payload = await verifyToken(token);
 
     req.user = {
       id: payload.sub,
       email: payload.email,
-      username: payload.preferred_username,
-      firstName: payload.given_name,
-      lastName: payload.family_name,
-      roles: payload.realm_access?.roles || []
+      firstName: payload.firstName,
+      lastName: payload.lastName,
+      name: payload.name,
+      roles: payload.role ? [payload.role] : []
     };
 
     next();

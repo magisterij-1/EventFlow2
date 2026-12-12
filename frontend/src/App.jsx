@@ -1,18 +1,31 @@
 
-import keycloak from './keycloak'
+import { clearSession, loadSession, saveSession } from './auth'
 import './App.css'
 import React, { useEffect, useState } from 'react'
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/+$/, '')
 
 function App() {
-  const isAuthenticated = keycloak.authenticated
+  const [session, setSession] = useState(() => loadSession())
+  const isAuthenticated = Boolean(session)
 
   const [registrationView, setRegistrationView] = useState('closed')
   const [organizerView, setOrganizerView] = useState('home')
 
   const [organizationForm, setOrganizationForm] = useState({
     name: '',
+    email: '',
+    password: ''
+  })
+
+  const [participantForm, setParticipantForm] = useState({
+    firstName: '',
+    lastName: '',
+    email: '',
+    password: ''
+  })
+
+  const [loginForm, setLoginForm] = useState({
     email: '',
     password: ''
   })
@@ -69,8 +82,8 @@ function App() {
   const [registrationMessages, setRegistrationMessages] = useState({})
   const [registeringEventId, setRegisteringEventId] = useState(null)
 
-  const user = keycloak.tokenParsed
-  const userRoles = user?.realm_access?.roles || []
+  const user = session?.user
+  const userRoles = user?.role ? [user.role] : []
 
   const isOrganizer =
     isAuthenticated && userRoles.includes('ORGANIZER')
@@ -79,40 +92,10 @@ function App() {
     isAuthenticated && userRoles.includes('PARTICIPANT')
 
   const userName =
-    user?.given_name ||
+    user?.firstName ||
     user?.name ||
-    user?.preferred_username ||
+    user?.email ||
     'uporabnik'
-
-  useEffect(() => {
-    const syncUser = async () => {
-      if (!keycloak.authenticated) return
-
-      const roles = keycloak.tokenParsed?.realm_access?.roles || []
-
-      if (roles.includes('ORGANIZER')) return
-
-      try {
-        const response = await fetch(`${API_URL}/users/me`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${keycloak.token}`,
-            'Content-Type': 'application/json'
-          }
-        })
-
-        const data = await response.json()
-
-        if (!response.ok) {
-          throw new Error(data.message)
-        }
-      } catch (error) {
-        console.error('Napaka pri shranjevanju uporabnika:', error)
-      }
-    }
-
-    syncUser()
-  }, [])
 
   useEffect(() => {
     const url = new URL(window.location.href)
@@ -125,18 +108,117 @@ function App() {
     }
   }, [])
 
-  const handleLogin = () => {
-    keycloak.login()
-  }
-
-  const openRegistration = () => {
-    setRegistrationView('choose')
+  const resetAccountMessages = () => {
     setRegistrationMessage('')
     setRegistrationError(false)
   }
 
+  const openAccountView = (view) => {
+    setOrganizerView('home')
+    setRegistrationView(view)
+    resetAccountMessages()
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleLogin = () => {
+    openAccountView('login')
+  }
+
+  const openRegistration = () => {
+    openAccountView('choose')
+  }
+
   const handleParticipantRegistration = () => {
-    keycloak.register()
+    setRegistrationView('participant')
+    resetAccountMessages()
+  }
+
+  const startSession = (data) => {
+    setSession(saveSession(data))
+    setRegistrationView('closed')
+    setOrganizerView('home')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const submitAccountForm = async (path, body, fallbackMessage) => {
+    setIsSubmitting(true)
+    resetAccountMessages()
+
+    try {
+      const response = await fetch(`${API_URL}${path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(body)
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message || fallbackMessage)
+      }
+
+      startSession(data)
+      return true
+    } catch (error) {
+      setRegistrationError(true)
+      setRegistrationMessage(error.message)
+      return false
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleLoginFormChange = (event) => {
+    const { name, value } = event.target
+
+    setLoginForm(previous => ({
+      ...previous,
+      [name]: value
+    }))
+  }
+
+  const handleLoginSubmit = async (event) => {
+    event.preventDefault()
+
+    const success = await submitAccountForm(
+      '/auth/login',
+      loginForm,
+      'Prijava ni uspela.'
+    )
+
+    if (success) {
+      setLoginForm({ email: '', password: '' })
+    }
+  }
+
+  const handleParticipantFormChange = (event) => {
+    const { name, value } = event.target
+
+    setParticipantForm(previous => ({
+      ...previous,
+      [name]: value
+    }))
+  }
+
+  const handleParticipantSubmit = async (event) => {
+    event.preventDefault()
+
+    const success = await submitAccountForm(
+      '/users/register',
+      participantForm,
+      'Registracija ni uspela.'
+    )
+
+    if (success) {
+      setParticipantForm({
+        firstName: '',
+        lastName: '',
+        email: '',
+        password: ''
+      })
+    }
   }
 
   const handleOrganizationFormChange = (event) => {
@@ -151,42 +233,18 @@ function App() {
   const handleOrganizationRegistration = async (event) => {
     event.preventDefault()
 
-    setIsSubmitting(true)
-    setRegistrationMessage('')
-    setRegistrationError(false)
+    const success = await submitAccountForm(
+      '/organizations/register',
+      organizationForm,
+      'Registracija ni uspela.'
+    )
 
-    try {
-      const response = await fetch(
-        `${API_URL}/organizations/register`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(organizationForm)
-        }
-      )
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Registracija ni uspela.')
-      }
-
-      setRegistrationMessage(
-        'Registracija organizacije je bila uspešna. Zdaj se lahko prijavite.'
-      )
-
+    if (success) {
       setOrganizationForm({
         name: '',
         email: '',
         password: ''
       })
-    } catch (error) {
-      setRegistrationError(true)
-      setRegistrationMessage(error.message)
-    } finally {
-      setIsSubmitting(false)
     }
   }
 
@@ -211,7 +269,7 @@ function App() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${keycloak.token}`
+          Authorization: `Bearer ${session?.token}`
         },
         body: JSON.stringify({
           ...eventForm,
@@ -261,7 +319,7 @@ function App() {
     try {
       const response = await fetch(`${API_URL}/events/my`, {
         headers: {
-          Authorization: `Bearer ${keycloak.token}`
+          Authorization: `Bearer ${session?.token}`
         }
       })
 
@@ -303,7 +361,7 @@ function App() {
         `${API_URL}/events/${event.id}/registrations`,
         {
           headers: {
-            Authorization: `Bearer ${keycloak.token}`
+            Authorization: `Bearer ${session?.token}`
           }
         }
       )
@@ -356,7 +414,7 @@ function App() {
         `${API_URL}/registrations/my`,
         {
           headers: {
-            Authorization: `Bearer ${keycloak.token}`
+            Authorization: `Bearer ${session?.token}`
           }
         }
       )
@@ -395,7 +453,7 @@ function App() {
         {
           method: 'PATCH',
           headers: {
-            Authorization: `Bearer ${keycloak.token}`,
+            Authorization: `Bearer ${session?.token}`,
             'Content-Type': 'application/json'
           }
         }
@@ -433,7 +491,7 @@ function App() {
         {
           method: 'PATCH',
           headers: {
-            Authorization: `Bearer ${keycloak.token}`
+            Authorization: `Bearer ${session?.token}`
           }
         }
       )
@@ -531,7 +589,7 @@ function App() {
 
   const handleEventRegistration = async (eventId) => {
     if (!isAuthenticated) {
-      keycloak.login()
+      handleLogin()
       return
     }
 
@@ -552,7 +610,7 @@ function App() {
         {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${keycloak.token}`,
+            Authorization: `Bearer ${session?.token}`,
             'Content-Type': 'application/json'
           }
         }
@@ -608,9 +666,11 @@ function App() {
   }
 
   const handleLogout = () => {
-    keycloak.logout({
-      redirectUri: window.location.origin
-    })
+    clearSession()
+    setSession(null)
+    setOrganizerView('home')
+    setRegistrationView('closed')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const eventImages = {
@@ -1833,6 +1893,186 @@ function App() {
                   ← Nazaj na začetno stran
                 </button>
               </div>
+            ) : registrationView === 'login' ? (
+              <div className="registration-panel">
+                <span className="section-label">PRIJAVA</span>
+
+                <h1>
+                  Dobrodošel<br />
+                  <span>nazaj.</span>
+                </h1>
+
+                <p className="form-description">
+                  Prijavi se z e-poštnim naslovom in geslom svojega računa.
+                </p>
+
+                <form
+                  className="registration-form"
+                  onSubmit={handleLoginSubmit}
+                >
+                  <label htmlFor="login-email">
+                    E-poštni naslov
+                  </label>
+
+                  <input
+                    id="login-email"
+                    name="email"
+                    type="email"
+                    placeholder="ime@primer.si"
+                    value={loginForm.email}
+                    onChange={handleLoginFormChange}
+                    autoComplete="email"
+                    required
+                  />
+
+                  <label htmlFor="login-password">
+                    Geslo
+                  </label>
+
+                  <input
+                    id="login-password"
+                    name="password"
+                    type="password"
+                    placeholder="Vnesi geslo"
+                    value={loginForm.password}
+                    onChange={handleLoginFormChange}
+                    autoComplete="current-password"
+                    required
+                  />
+
+                  <button
+                    className="button button-primary button-large form-submit"
+                    type="submit"
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? 'Prijava ...' : 'Prijavi se'}
+                  </button>
+                </form>
+
+                {registrationMessage && (
+                  <div
+                    className={`form-message ${
+                      registrationError ? 'form-error' : 'form-success'
+                    }`}
+                  >
+                    {registrationMessage}
+                  </div>
+                )}
+
+                <button
+                  className="back-link"
+                  onClick={openRegistration}
+                >
+                  Še nimaš računa? Registriraj se →
+                </button>
+              </div>
+            ) : registrationView === 'participant' ? (
+              <div className="registration-panel">
+                <span className="section-label">RAČUN UDELEŽENCA</span>
+
+                <h1>
+                  Registracija<br />
+                  <span>udeleženca.</span>
+                </h1>
+
+                <p className="form-description">
+                  Ustvari račun in se prijavi na dogodke, ki te zanimajo.
+                </p>
+
+                <form
+                  className="registration-form"
+                  onSubmit={handleParticipantSubmit}
+                >
+                  <label htmlFor="participant-first-name">
+                    Ime
+                  </label>
+
+                  <input
+                    id="participant-first-name"
+                    name="firstName"
+                    type="text"
+                    placeholder="Vnesi ime"
+                    value={participantForm.firstName}
+                    onChange={handleParticipantFormChange}
+                    autoComplete="given-name"
+                    required
+                  />
+
+                  <label htmlFor="participant-last-name">
+                    Priimek
+                  </label>
+
+                  <input
+                    id="participant-last-name"
+                    name="lastName"
+                    type="text"
+                    placeholder="Vnesi priimek"
+                    value={participantForm.lastName}
+                    onChange={handleParticipantFormChange}
+                    autoComplete="family-name"
+                    required
+                  />
+
+                  <label htmlFor="participant-email">
+                    E-poštni naslov
+                  </label>
+
+                  <input
+                    id="participant-email"
+                    name="email"
+                    type="email"
+                    placeholder="ime@primer.si"
+                    value={participantForm.email}
+                    onChange={handleParticipantFormChange}
+                    autoComplete="email"
+                    required
+                  />
+
+                  <label htmlFor="participant-password">
+                    Geslo
+                  </label>
+
+                  <input
+                    id="participant-password"
+                    name="password"
+                    type="password"
+                    placeholder="Ustvari geslo"
+                    value={participantForm.password}
+                    onChange={handleParticipantFormChange}
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                  />
+
+                  <button
+                    className="button button-primary button-large form-submit"
+                    type="submit"
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? 'Registracija ...' : 'Ustvari račun'}
+                  </button>
+                </form>
+
+                {registrationMessage && (
+                  <div
+                    className={`form-message ${
+                      registrationError ? 'form-error' : 'form-success'
+                    }`}
+                  >
+                    {registrationMessage}
+                  </div>
+                )}
+
+                <button
+                  className="back-link"
+                  onClick={() => {
+                    setRegistrationView('choose')
+                    resetAccountMessages()
+                  }}
+                >
+                  ← Nazaj na izbiro računa
+                </button>
+              </div>
             ) : (
               <div className="registration-panel">
                 <span className="section-label">ORGANIZACIJSKI RAČUN</span>
@@ -1910,15 +2150,6 @@ function App() {
                     }`}
                   >
                     {registrationMessage}
-
-                    {!registrationError && (
-                      <button
-                        className="message-login"
-                        onClick={handleLogin}
-                      >
-                        Prijavi se
-                      </button>
-                    )}
                   </div>
                 )}
 

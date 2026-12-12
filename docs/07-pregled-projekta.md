@@ -1,5 +1,7 @@
 # Pregled projekta EventFlow
 
+> Pregled opisuje projekt ob prevzemu, ko je za prijavo skrbel Keycloak. Keycloak je bil pozneje zaradi produkcijske namestitve zamenjan z lastno avtentikacijo z JWT ([ADR 0006](adr/0006-lastna-avtentikacija-jwt.md)).
+
 ## Arhitektura in lokalni zagon
 
 React/Vite uporablja REST API v Node.js in Expressu. PostgreSQL hrani dogodke, kategorije, profile in prijave. Keycloak skrbi za prijavo in vloge, Express pa preverja žetone JWT in pravice za posamezne operacije. [ADR 0005](adr/0005-nodejs-express.md) je nadomestil prvotno odločitev za Spring Boot, ki je še navedena v [opisu arhitekture](04-arhitektura-in-tehnoloski-sklad.md). Po [navodilih za zagon](../README.md) Docker Compose poganja Keycloak in obe bazi PostgreSQL, frontend in backend pa tečeta lokalno prek npm.

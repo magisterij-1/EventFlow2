@@ -1,28 +1,49 @@
 # Produkcijska namestitev EventFlowa
 
-Job `build` iz produkcijskega frontenda in backenda sestavi sliko Docker za Linux AMD64. Job `deploy` po uspešnem `lint`, `test` in `build` ob pushu na `main` prenese to sliko iz istega zagona, jo objavi v GHCR in njen digest namesti na Render. Produkcijski frontend in API sta na istem javnem naslovu. Vite dobi `VITE_API_URL=/api`, `VITE_KEYCLOAK_URL` pa prevzame javni URL Keycloaka.
+Job `build` iz produkcijskega frontenda in backenda sestavi sliko Docker za Linux AMD64. Preden sliko shrani kot artefakt, jo zažene ob začasni bazi PostgreSQL. Preveri, da strežnik vrne frontend in seznam dogodkov, ustvari kategorije, registrira preizkusni račun, zavrne napačno geslo in prijavi uporabnika.
+
+Job `deploy` po uspešnih jobih `lint`, `test` in `build` ob pushu na `main` prenese to sliko iz istega zagona, jo objavi v GHCR in njen digest namesti na Render. Frontend in API sta na istem javnem naslovu, zato Vite pri gradnji dobi `VITE_API_URL=/api`.
+
+Prijava uporabnikov je del aplikacije ([ADR 0006](adr/0006-lastna-avtentikacija-jwt.md)). Produkcija zato potrebuje samo storitev z aplikacijo na Renderju in eno bazo PostgreSQL na Neonu.
+
+## Podatkovna baza na Neonu
+
+Brezplačna baza Render Postgres po 30 dneh poteče, zato je produkcijska baza na [Neonu](https://neon.com), kjer brezplačna baza ne poteče. Projekt je v regiji AWS Europe Central 1 (Frankfurt), kjer teče tudi storitev na Renderju.
+
+1. V konzoli Neon odpri **Connect**, izklopi **Connection pooling** in kopiraj povezovalni niz. Aplikacija ob zagonu ustvari shemo, zato je neposredna povezava primernejša od povezave prek poolerja.
+2. Na koncu niza zamenjaj `sslmode=require` z `sslmode=verify-full`. Tako je preverjanje certifikata izrecno nastavljeno, `pg` pa ne izpiše opozorila.
+
+Ob vsakem zagonu aplikacijska slika izvede `backend/database/schema.sql`, ki ustvari manjkajoče tabele in privzete kategorije. Obstoječe tabele in podatki se ohranijo.
 
 ## Priprava Renderja
 
-1. V isti regiji pripravi trajni bazi Render Postgres za aplikacijo in Keycloak. Uporabi notranja naslova baz. Ob zagonu aplikacijska slika izvede `backend/database/schema.sql` in doda privzete kategorije. Obstoječe tabele in podatki se ohranijo.
-2. Ustvari javno slikovno storitev za Keycloak. Zaženi jo z ukazom `start` in nastavi `KC_HTTP_ENABLED=true`, `KC_PROXY_HEADERS=xforwarded`, `KC_HOSTNAME` na dejanski javni naslov HTTPS ter `KC_DB=postgres`. Za bazo Keycloak nastavi `KC_DB_URL` na njen notranji naslov JDBC, `KC_DB_USERNAME` in `KC_DB_PASSWORD` pa na podatke te baze. Za prvi zagon v Renderju nastavi `KC_BOOTSTRAP_ADMIN_USERNAME` in `KC_BOOTSTRAP_ADMIN_PASSWORD`.
-3. V Keycloaku ustvari realm `EventFlow`, odjemalca `eventflow-frontend` in `eventflow-backend` ter vloge po navodilih za [lokalno nastavitev](../README.md#5-začetna-nastavitev-keycloaka). Za produkcijo uporabi privzeto prijavno temo. Pri frontend odjemalcu uporabi dejanski javni naslov aplikacije v **Valid redirect URIs** (`https://<aplikacija>.onrender.com/*`), **Valid post logout redirect URIs** in **Web origins** (`https://<aplikacija>.onrender.com`). Backendu dodeli servisni račun z vlogama `realm-management` `manage-users` in `view-realm`.
-4. V nastavitvah Render delovnega prostora dodaj poverilnico za GHCR z žetonom, ki ima `read:packages` za sliko forka. Render s to poverilnico prenese zasebno sliko. GitHub Actions za objavo slike uporabi vgrajeni `GITHUB_TOKEN`.
+1. V **Account settings → API Keys** ustvari ključ Render API.
+2. V nastavitvah delovnega prostora dodaj **Registry Credential** za `ghcr.io` z GitHub žetonom, ki ima pravico `read:packages`. Render s to poverilnico prenese zasebno sliko forka. Za objavo slike GitHub Actions uporabi vgrajeni `GITHUB_TOKEN`.
+3. Zapiši si ID delovnega prostora in ID poverilnice. Vrneta ju Render API-ja `GET https://api.render.com/v1/owners` in `GET https://api.render.com/v1/registrycredentials`, ki ju pokličeš z glavo `Authorization: Bearer <ključ API>`.
 
-Dokumentacija ponudnikov je na voljo v navodilih za [slike Render](https://render.com/docs/deploying-an-image) in [Keycloak za obratnim posrednikom](https://www.keycloak.org/server/reverseproxy).
+Storitve za aplikacijo ni treba ustvariti ročno. Ob prvem deployu jo ustvari workflow.
+
+Dokumentacija ponudnika je na voljo v navodilih za [slike Render](https://render.com/docs/deploying-an-image).
 
 ## Nastavitve GitHuba
-
-V **Settings → Secrets and variables → Actions → Variables** dodaj repozitorijsko spremenljivko `PRODUCTION_KEYCLOAK_URL`, ker jo potrebuje že `build`.
 
 V **Settings → Environments → production** dodaj naslednje skrivnosti:
 
 | Skrivnost | Vrednost |
 | --- | --- |
-| `RENDER_API_KEY` | Ključ Render API z dostopom za branje in namestitev storitev. |
-| `DATABASE_URL` | Notranji povezovalni URL baze EventFlow. |
-| `KEYCLOAK_BACKEND_CLIENT_SECRET` | Skrivnost odjemalca `eventflow-backend`. |
+| `RENDER_API_KEY` | Ključ Render API iz priprave Renderja. |
+| `DATABASE_URL` | Neposredni povezovalni niz baze na Neonu z `sslmode=verify-full`. |
+| `JWT_SECRET` | Naključna skrivnost z vsaj 32 znaki, npr. izpis `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
 
-V istem okolju dodaj spremenljivki `RENDER_OWNER_ID` in `RENDER_REGISTRY_CREDENTIAL_ID`. Po potrebi lahko nastaviš `RENDER_SERVICE_NAME` (privzeto `eventflow-production`), `RENDER_REGION` (privzeto `frankfurt`, naj se ujema z bazo) in `RENDER_PLAN` (privzeto `free`).
+V istem okolju dodaj spremenljivki `RENDER_OWNER_ID` in `RENDER_REGISTRY_CREDENTIAL_ID`. Po potrebi lahko nastaviš še `RENDER_SERVICE_NAME` (privzeto `eventflow-production`), `RENDER_REGION` (privzeto `frankfurt`, naj bo blizu baze) in `RENDER_PLAN` (privzeto `free`).
 
-Pri prvem deployu workflow ustvari slikovno spletno storitev in prenese konfiguracijo backenda v Render. Pri poznejši rotaciji produkcijskih skrivnosti jih posodobi tako v GitHub okolju kot v nastavitvah te storitve. Če Render ob prvem zagonu dodeli drug javni naslov, ga dodaj v Keycloak in znova zaženi neuspešni job istega pusha. Workflow objavi javni URL po preverjanju frontenda, odgovora API-ja in preusmeritve ob prijavi.
+Repozitorijska spremenljivka `PRODUCTION_KEYCLOAK_URL` ter skrivnost `KEYCLOAK_BACKEND_CLIENT_SECRET` se ne uporabljata več in ju lahko izbrišeš.
+
+## Potek namestitve
+
+1. `render-production.mjs --check-config` pred objavo slike preveri, da so nastavljene vse skrivnosti in spremenljivke, da ima `JWT_SECRET` vsaj 32 znakov in da Render sprejme ključ API za izbrani delovni prostor.
+2. Slika se objavi v GHCR, Render pa dobi njen digest, zato namesti točno tisto sliko, ki jo je preizkusil `build`.
+3. Pri prvem deployu workflow ustvari slikovno spletno storitev. Pri vsakem naslednjem posodobi njene okoljske spremenljivke (`DATABASE_URL`, `JWT_SECRET`) iz okolja `production`, zato rotacija skrivnosti zahteva samo spremembo na GitHubu.
+4. Po uspešni namestitvi workflow preveri javni frontend, seznam dogodkov in endpoint za prijavo, nato pa objavi javni URL v okolju `production`.
+
+Če zamenjaš `JWT_SECRET`, se morajo vsi uporabniki ob naslednjem obisku znova prijaviti.
