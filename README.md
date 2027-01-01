@@ -41,7 +41,7 @@ Združitev v `main` zahteva uspešen `lint`, teste za frontend in backend ter us
 - **`build`** po uspešnih testih zgradi frontend, backend in produkcijsko Docker sliko ter objavi artefakte.
 - **`deploy`** po uspešnih preverjanjih ob pushu na `main` prenese že zgrajeno sliko in jo namesti na Render v okolje `production`.
 
-Javni URL aplikacije še ni na voljo. Po uspešni namestitvi ga GitHub prikaže v [okolju `production`](https://github.com/magisterij-1/EventFlow2/deployments/activity_log?environments_filter=production). Nastavitve so opisane v [navodilih za produkcijsko namestitev](docs/08-produkcijska-namestitev.md).
+Nameščena aplikacija je dostopna na [eventflow-production.onrender.com](https://eventflow-production.onrender.com). Prvo nalaganje lahko traja približno minuto, ker Render brezplačno storitev ob neaktivnosti ustavi. Zgodovina namestitev je v [okolju `production`](https://github.com/magisterij-1/EventFlow2/deployments/activity_log?environments_filter=production). Nastavitve so opisane v [navodilih za produkcijsko namestitev](docs/08-produkcijska-namestitev.md).
 
 ## Lokalni zagon projekta
 
