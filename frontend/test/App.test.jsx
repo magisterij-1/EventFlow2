@@ -327,3 +327,50 @@ describe('Registration export', () => {
     expect(screen.queryByRole('button', { name: 'Izvozi CSV' })).toBeNull()
   })
 })
+
+describe('Waitlist position', () => {
+  const registration = {
+    registration_id: 7,
+    event_id: 42,
+    registration_status: 'WAITLISTED',
+    waitlist_position: 2,
+    registration_date: '2026-12-05T17:30:00Z',
+    title: 'Jazz večer',
+    location: 'Maribor',
+  }
+
+  async function openMyRegistrations(...responses) {
+    responses.forEach((registrations) => {
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ registrations }) })
+    })
+    signInAs('PARTICIPANT')
+    render(<App />)
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Moje prijave' }))
+    await screen.findByRole('heading', { name: 'Jazz večer' })
+  }
+
+  it('shows the position of a waitlisted registration', async () => {
+    await openMyRegistrations([registration])
+
+    const label = screen.getByText('Mesto na čakalnem seznamu')
+    expect(within(label.parentElement).getByText('2')).toBeTruthy()
+  })
+
+  it.each(['CONFIRMED', 'CANCELLED'])('hides the position of a %s registration', async (status) => {
+    await openMyRegistrations([{ ...registration, registration_status: status, waitlist_position: null }])
+
+    expect(screen.queryByText('Mesto na čakalnem seznamu')).toBeNull()
+  })
+
+  it('shows the new status when own registrations are opened again', async () => {
+    await openMyRegistrations(
+      [registration],
+      [{ ...registration, registration_status: 'CONFIRMED', waitlist_position: null }],
+    )
+
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Moje prijave' }))
+
+    expect(await screen.findByText('Potrjena prijava')).toBeTruthy()
+    expect(screen.queryByText('Mesto na čakalnem seznamu')).toBeNull()
+  })
+})

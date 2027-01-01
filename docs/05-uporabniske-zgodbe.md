@@ -102,6 +102,7 @@ Kot organizator želim pregledovati prijave na svoje dogodke, da lahko spremljam
 
 - **Povezana funkcionalnost:** Upravljanje čakalne liste
 - **Uporabniška vloga:** Registrirani uporabnik
+- **Specifikacija:** [002 – Upravljanje čakalne liste](specs/002-cakalna-lista/spec.md)
 
 **Uporabniška zgodba:**
 

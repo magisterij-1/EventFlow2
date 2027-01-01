@@ -8,7 +8,7 @@ EventFlow je spletna aplikacija, namenjena enostavnejši organizaciji dogodkov t
 
 Obiskovalcem omogoča pregledovanje in filtriranje objavljenih dogodkov, registriranim uporabnikom pa prijavo na izbrane dogodke, spremljanje statusa prijave in njeno odpoved. Organizacije lahko prek aplikacije ustvarjajo, objavljajo in upravljajo svoje dogodke ter spremljajo prijave udeležencev.
 
-Če je dogodek že zapolnjen, se lahko novi prijavljeni uvrstijo na čakalni seznam in počakajo na sprostitev prostega mesta.
+Če je dogodek že zapolnjen, se lahko novi prijavljeni uvrstijo na čakalni seznam in počakajo na sprostitev prostega mesta. Ko kdo odpove potrjeno prijavo, mesto samodejno dobi prvi na čakalnem seznamu.
 
 ## Uporabljene tehnologije
 

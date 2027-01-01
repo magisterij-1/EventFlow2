@@ -314,3 +314,177 @@ test("registration export hides database error details", async () => {
   assert.equal(result.status, 500);
   assert.deepEqual(result.body, { message: "Pri izvozu prijav je prišlo do napake." });
 });
+
+const CANCEL_PATH = "/api/events/42/cancel-registration";
+
+// Nadomesti povezavo za transakcijo in vrne seznam izvedenih poizvedb.
+function mockCancellation(context, {
+  event = { id: 42, max_participants: 1, can_promote: true },
+  registration = { id: 7, status: "CONFIRMED" },
+  confirmedCount = 0,
+  promotionError
+} = {}) {
+  const queries = [];
+  const release = context.mock.fn();
+
+  context.mock.method(pool, "connect", async () => ({
+    release,
+    query: async (sql, params) => {
+      queries.push({ sql, params });
+
+      if (sql.includes("FROM events")) return { rows: event ? [event] : [] };
+      if (sql.includes("COUNT(*)")) return { rows: [{ confirmed_count: confirmedCount }] };
+      if (sql.includes("SET status = 'CANCELLED'")) {
+        return { rows: [{ ...registration, event_id: 42, status: "CANCELLED" }] };
+      }
+      if (sql.includes("SET status = 'CONFIRMED'")) {
+        if (promotionError) throw promotionError;
+        return { rows: [] };
+      }
+      if (sql.includes("FROM registrations")) return { rows: registration ? [registration] : [] };
+      return { rows: [] };
+    }
+  }));
+
+  return {
+    release,
+    indexOf: (text) => queries.findIndex(({ sql }) => sql.includes(text)),
+    find: (text) => queries.find(({ sql }) => sql.includes(text))
+  };
+}
+
+async function cancelRegistration(role = "PARTICIPANT") {
+  return request(CANCEL_PATH, { method: "PATCH", ...await authorization(role, "user-1") });
+}
+
+test("cancelling a confirmed registration promotes from the waitlist before the commit", async (context) => {
+  const database = mockCancellation(context);
+
+  const result = await cancelRegistration();
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(database.find("SET status = 'CONFIRMED'").params, [42, 1]);
+  assert.ok(database.indexOf("SET status = 'CANCELLED'") < database.indexOf("COUNT(*)"));
+  assert.ok(database.indexOf("SET status = 'CONFIRMED'") < database.indexOf("COMMIT"));
+  assert.equal(database.release.mock.callCount(), 1);
+});
+
+test("cancelling a confirmed registration fills every free place", async (context) => {
+  const database = mockCancellation(context, {
+    event: { id: 42, max_participants: 5, can_promote: true },
+    confirmedCount: 3
+  });
+
+  const result = await cancelRegistration();
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(database.find("SET status = 'CONFIRMED'").params, [42, 2]);
+});
+
+test("cancelling a confirmed registration promotes nobody when the event is still full", async (context) => {
+  const database = mockCancellation(context, { confirmedCount: 1 });
+
+  const result = await cancelRegistration();
+
+  assert.equal(result.status, 200);
+  assert.equal(database.find("SET status = 'CONFIRMED'"), undefined);
+});
+
+test("cancelling a waitlisted registration promotes nobody", async (context) => {
+  const database = mockCancellation(context, { registration: { id: 7, status: "WAITLISTED" } });
+
+  const result = await cancelRegistration();
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.message, "Prijava na čakalni listi je bila uspešno odpovedana.");
+  assert.equal(database.find("SET status = 'CONFIRMED'"), undefined);
+});
+
+test("cancelling promotes nobody when the event has started or is not published", async (context) => {
+  const database = mockCancellation(context, {
+    event: { id: 42, max_participants: 1, can_promote: false }
+  });
+
+  const result = await cancelRegistration();
+
+  assert.equal(result.status, 200);
+  assert.equal(database.find("SET status = 'CONFIRMED'"), undefined);
+});
+
+test("a failed promotion rolls back the cancellation", async (context) => {
+  const database = mockCancellation(context, { promotionError: new Error("database details") });
+
+  const result = await cancelRegistration();
+
+  assert.equal(result.status, 500);
+  assert.deepEqual(result.body, { message: "Pri odpovedi prijave je prišlo do napake." });
+  assert.notEqual(database.indexOf("ROLLBACK"), -1);
+  assert.equal(database.indexOf("COMMIT"), -1);
+  assert.equal(database.release.mock.callCount(), 1);
+});
+
+test("cancellation response contains only the participant's own registration", async (context) => {
+  mockCancellation(context);
+
+  const result = await cancelRegistration();
+
+  assert.deepEqual(result.body, {
+    message: "Prijava je bila uspešno odpovedana. Mesto je sproščeno.",
+    registration: { id: 7, event_id: 42, status: "CANCELLED" }
+  });
+});
+
+test("cancellation requires a token", async () => {
+  const result = await request(CANCEL_PATH, { method: "PATCH" });
+  assert.equal(result.status, 401);
+});
+
+test("cancellation forbids an organizer token", async () => {
+  const result = await cancelRegistration("ORGANIZER");
+  assert.equal(result.status, 403);
+});
+
+test("cancellation rejects an invalid event ID", async () => {
+  const result = await request("/api/events/abc/cancel-registration", {
+    method: "PATCH",
+    ...await authorization("PARTICIPANT")
+  });
+  assert.equal(result.status, 400);
+  assert.equal(result.body.message, "Neveljaven ID dogodka.");
+});
+
+test("cancellation reports an unknown event", async (context) => {
+  const database = mockCancellation(context, { event: null });
+
+  const result = await cancelRegistration();
+
+  assert.equal(result.status, 404);
+  assert.equal(result.body.message, "Dogodek ne obstaja.");
+  assert.notEqual(database.indexOf("ROLLBACK"), -1);
+});
+
+test("cancellation reports a missing active registration", async (context) => {
+  const database = mockCancellation(context, { registration: null });
+
+  const result = await cancelRegistration();
+
+  assert.equal(result.status, 409);
+  assert.equal(result.body.message, "Na ta dogodek nimate aktivne prijave.");
+  assert.deepEqual(database.find("FROM registrations").params, [42, "user-1"]);
+});
+
+test("own registrations include the waitlist position", async () => {
+  const query = pool.query.mock;
+  const registrations = [
+    { registration_id: 7, registration_status: "WAITLISTED", waitlist_position: 2 },
+    { registration_id: 8, registration_status: "CONFIRMED", waitlist_position: null }
+  ];
+  query.mockImplementation(async () => ({ rows: registrations }));
+
+  const result = await request("/api/registrations/my", await authorization("PARTICIPANT", "user-1"));
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, { registrations });
+  assert.match(query.calls[0].arguments[0], /AS waitlist_position/);
+  assert.deepEqual(query.calls[0].arguments[1], ["user-1"]);
+});

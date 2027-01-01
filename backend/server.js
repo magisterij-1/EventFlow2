@@ -640,6 +640,36 @@ app.post(
 );
 
 
+// Prosta mesta dodeli prvim na čakalnem seznamu.
+// Kliči samo znotraj transakcije, ki je že zaklenila dogodek.
+async function promoteFromWaitlist(client, eventId, maxParticipants) {
+  const countResult = await client.query(
+    `SELECT COUNT(*)::integer AS confirmed_count
+     FROM registrations
+     WHERE event_id = $1
+       AND status = 'CONFIRMED'`,
+    [eventId]
+  );
+
+  const freePlaces = maxParticipants - countResult.rows[0].confirmed_count;
+
+  if (freePlaces <= 0) return;
+
+  await client.query(
+    `UPDATE registrations
+     SET status = 'CONFIRMED'
+     WHERE id IN (
+       SELECT id
+       FROM registrations
+       WHERE event_id = $1
+         AND status = 'WAITLISTED'
+       ORDER BY created_at ASC, id ASC
+       LIMIT $2
+     )`,
+    [eventId, freePlaces]
+  );
+}
+
 app.patch(
   "/api/events/:id/cancel-registration",
   authenticateToken,
@@ -664,7 +694,10 @@ app.patch(
       // Zaklenemo dogodek, da preprečimo težave
       // pri sočasni prijavi in odpovedi.
       const eventResult = await client.query(
-        `SELECT id
+        `SELECT
+          id,
+          max_participants,
+          (status = 'PUBLISHED' AND start_date > CURRENT_TIMESTAMP) AS can_promote
          FROM events
          WHERE id = $1
          FOR UPDATE`,
@@ -700,6 +733,7 @@ app.patch(
         });
       }
 
+      const event = eventResult.rows[0];
       const registration = registrationResult.rows[0];
 
       const result = await client.query(
@@ -709,6 +743,10 @@ app.patch(
          RETURNING *`,
         [registration.id]
       );
+
+      if (registration.status === "CONFIRMED" && event.can_promote) {
+        await promoteFromWaitlist(client, eventId, event.max_participants);
+      }
 
       await client.query("COMMIT");
       transactionStarted = false;
@@ -915,6 +953,13 @@ app.get(
           r.id AS registration_id,
           r.status AS registration_status,
           r.created_at AS registration_date,
+          CASE WHEN r.status = 'WAITLISTED' THEN (
+            SELECT COUNT(*)::integer
+            FROM registrations w
+            WHERE w.event_id = r.event_id
+              AND w.status = 'WAITLISTED'
+              AND (w.created_at, w.id) <= (r.created_at, r.id)
+          ) END AS waitlist_position,
           e.id AS event_id,
           e.title,
           e.description,
