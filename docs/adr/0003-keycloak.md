@@ -1,5 +1,7 @@
 # Izbira Keycloaka za avtentikacijo uporabnikov
 
+> **Status:** nadomeščeno z [ADR 0006 – Zamenjava Keycloaka z lastno avtentikacijo z JWT](0006-lastna-avtentikacija-jwt.md).
+
 ## Kontekst in opis problema
 
 EventFlow bo omogočal registracijo in prijavo uporabnikov z različnimi vlogami, kot so udeleženec, organizator in administrator. Aplikacija mora preverjati identiteto uporabnikov in omejevati dostop do funkcionalnosti glede na njihove pravice. Ker bi lastna implementacija celotnega sistema za prijavo zahtevala dodatno delo, potrebujemo rešitev, ki že ponuja osnovne funkcionalnosti za upravljanje uporabnikov.

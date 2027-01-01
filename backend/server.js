@@ -1,4 +1,4 @@
-
+const { randomUUID } = require("node:crypto");
 const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
@@ -9,13 +9,17 @@ const {
 } = require("./middleware/auth");
 
 const {
-  createOrganizationAccount,
-  createParticipantAccount,
-  deleteKeycloakUser
-} = require("./keycloakAdmin");
+  createToken,
+  getSecret,
+  hashPassword,
+  verifyPasswordOrDummy
+} = require("./auth");
 
 const app = express();
 const pool = require("./db");
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD_LENGTH = 8;
 
 app.use(cors());
 app.use(express.json());
@@ -35,70 +39,75 @@ app.get("/api/protected", authenticateToken, (req, res) => {
   });
 });
 
+function sessionResponse(token, account) {
+  return {
+    token,
+    user: {
+      id: account.id,
+      email: account.email,
+      role: account.role,
+      firstName: account.firstName,
+      lastName: account.lastName,
+      name: account.name
+    }
+  };
+}
+
 app.post("/api/users/register", async (req, res) => {
   const { firstName, lastName, email, password } = req.body;
 
-  if (!firstName || !lastName || !email || !password) {
+  if (!firstName?.trim() || !lastName?.trim() || !email || !password) {
     return res.status(400).json({
       message: "Izpolni vsa obvezna polja."
     });
   }
 
-  if (password.length < 8) {
+  if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
     return res.status(400).json({
       message: "Geslo mora vsebovati vsaj 8 znakov."
     });
   }
 
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-  if (!emailRegex.test(email)) {
+  if (typeof email !== "string" || !EMAIL_REGEX.test(email.trim())) {
     return res.status(400).json({
       message: "Vnesi veljaven e-poštni naslov."
     });
   }
 
-  let keycloakId;
+  const account = {
+    id: randomUUID(),
+    email: email.trim().toLowerCase(),
+    role: "PARTICIPANT",
+    firstName: firstName.trim(),
+    lastName: lastName.trim()
+  };
 
   try {
-    keycloakId = await createParticipantAccount(
-      firstName.trim(),
-      lastName.trim(),
-      email.trim().toLowerCase(),
-      password
+    const passwordHash = await hashPassword(password);
+
+    // Račun in profil udeleženca nastaneta v eni poizvedbi, zato ob napaki
+    // ne ostane nobeden od zapisov.
+    await pool.query(
+      `WITH account AS (
+         INSERT INTO accounts (id, email, password_hash, role)
+         VALUES ($1, $2, $3, 'PARTICIPANT')
+         RETURNING id, email
+       )
+       INSERT INTO users (account_id, first_name, last_name, email)
+       SELECT id, $4, $5, email FROM account`,
+      [account.id, account.email, passwordHash, account.firstName, account.lastName]
     );
 
-    const result = await pool.query(
-      `INSERT INTO users (keycloak_id, first_name, last_name, email)
-       VALUES ($1, $2, $3, $4)
-       RETURNING keycloak_id, first_name, last_name, email`,
-      [
-        keycloakId,
-        firstName.trim(),
-        lastName.trim(),
-        email.trim().toLowerCase()
-      ]
-    );
+    const token = await createToken(account);
 
     return res.status(201).json({
       message: "Registracija udeleženca je bila uspešna.",
-      user: result.rows[0]
+      ...sessionResponse(token, account)
     });
   } catch (error) {
-    if (keycloakId) {
-      try {
-        await deleteKeycloakUser(keycloakId);
-      } catch (deleteError) {
-        console.error(
-          "Brisanje uporabnika iz Keycloaka ni uspelo:",
-          deleteError.message
-        );
-      }
-    }
-
     console.error("Napaka pri registraciji udeleženca:", error.message);
 
-    if (error.response?.status === 409 || error.code === "23505") {
+    if (error.code === "23505") {
       return res.status(409).json({
         message: "Uporabnik s tem e-poštnim naslovom že obstaja."
       });
@@ -110,37 +119,138 @@ app.post("/api/users/register", async (req, res) => {
   }
 });
 
-app.post("/api/users/me", authenticateToken, async (req, res) => {
-  try {
-    const { id, email, firstName, lastName } = req.user;
+app.post("/api/organizations/register", async (req, res) => {
+  const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
+  const email = typeof req.body.email === "string"
+    ? req.body.email.trim().toLowerCase()
+    : "";
+  const password = req.body.password;
 
-    if (!email || !firstName || !lastName) {
-      return res.status(400).json({
-        message: "Manjkajo podatki o uporabniku."
+  if (
+    !name ||
+    !email ||
+    typeof password !== "string" ||
+    !password
+  ) {
+    return res.status(400).json({
+      message: "Izpolnite vsa obvezna polja."
+    });
+  }
+
+  if (!EMAIL_REGEX.test(email)) {
+    return res.status(400).json({
+      message: "Vnesite veljaven e-poštni naslov."
+    });
+  }
+
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return res.status(400).json({
+      message: "Geslo mora vsebovati vsaj 8 znakov."
+    });
+  }
+
+  const account = {
+    id: randomUUID(),
+    email,
+    role: "ORGANIZER",
+    name
+  };
+
+  try {
+    const passwordHash = await hashPassword(password);
+
+    const result = await pool.query(
+      `WITH account AS (
+         INSERT INTO accounts (id, email, password_hash, role)
+         VALUES ($1, $2, $3, 'ORGANIZER')
+         RETURNING id, email
+       )
+       INSERT INTO organizations (account_id, name, email)
+       SELECT id, $4, email FROM account
+       RETURNING account_id, name, email`,
+      [account.id, account.email, passwordHash, account.name]
+    );
+
+    const token = await createToken(account);
+
+    res.status(201).json({
+      message: "Registracija organizacije je bila uspešna.",
+      organization: result.rows[0],
+      ...sessionResponse(token, account)
+    });
+  } catch (error) {
+    console.error("Napaka pri registraciji organizacije:", error.message);
+
+    if (error.code === "23505") {
+      return res.status(409).json({
+        message: "Račun s tem e-poštnim naslovom že obstaja."
       });
     }
 
+    res.status(500).json({
+      message: "Pri registraciji organizacije je prišlo do napake."
+    });
+  }
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  const email = typeof req.body.email === "string"
+    ? req.body.email.trim().toLowerCase()
+    : "";
+  const password = req.body.password;
+
+  if (!email || typeof password !== "string" || !password) {
+    return res.status(400).json({
+      message: "Vnesite e-poštni naslov in geslo."
+    });
+  }
+
+  try {
     const result = await pool.query(
-      `INSERT INTO users (keycloak_id, first_name, last_name, email)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (keycloak_id)
-       DO UPDATE SET
-         first_name = EXCLUDED.first_name,
-         last_name = EXCLUDED.last_name,
-         email = EXCLUDED.email
-       RETURNING *`,
-      [id, firstName, lastName, email]
+      `SELECT
+         a.id,
+         a.email,
+         a.role,
+         a.password_hash,
+         u.first_name,
+         u.last_name,
+         o.name AS organization_name
+       FROM accounts a
+       LEFT JOIN users u ON u.account_id = a.id
+       LEFT JOIN organizations o ON o.account_id = a.id
+       WHERE a.email = $1`,
+      [email]
     );
 
-    res.status(200).json({
-      message: "Podatki uporabnika so uspešno shranjeni.",
-      user: result.rows[0]
-    });
-  } catch (error) {
-    console.error("Napaka pri shranjevanju uporabnika:", error);
+    const row = result.rows[0];
+    const passwordMatches = await verifyPasswordOrDummy(
+      password,
+      row?.password_hash
+    );
 
-    res.status(500).json({
-      message: "Pri shranjevanju uporabnika je prišlo do napake."
+    if (!row || !passwordMatches) {
+      return res.status(401).json({
+        message: "Napačen e-poštni naslov ali geslo."
+      });
+    }
+
+    const account = {
+      id: row.id,
+      email: row.email,
+      role: row.role,
+      firstName: row.first_name || undefined,
+      lastName: row.last_name || undefined,
+      name: row.organization_name || undefined
+    };
+
+    const token = await createToken(account);
+
+    return res.status(200).json(sessionResponse(token, account));
+  } catch (error) {
+    console.error("Napaka pri prijavi:", error.message);
+
+    return res.status(500).json({
+      message: "Prijava ni uspela. Poskusite znova."
     });
   }
 });
@@ -174,81 +284,6 @@ app.get(
   }
 );
 
-app.post("/api/organizations/register", async (req, res) => {
-  const name = req.body.name?.trim();
-  const email = req.body.email?.trim().toLowerCase();
-  const password = req.body.password;
-
-  if (
-    !name ||
-    !email ||
-    typeof password !== "string" ||
-    !password
-  ) {
-    return res.status(400).json({
-      message: "Izpolnite vsa obvezna polja."
-    });
-  }
-
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({
-      message: "Vnesite veljaven e-poštni naslov."
-    });
-  }
-
-  let keycloakId;
-
-  try {
-    keycloakId = await createOrganizationAccount(
-      name,
-      email,
-      password
-    );
-
-    const result = await pool.query(
-      `INSERT INTO organizations (keycloak_id, name, email)
-       VALUES ($1, $2, $3)
-       RETURNING keycloak_id, name, email`,
-      [keycloakId, name, email]
-    );
-
-    res.status(201).json({
-      message: "Registracija organizacije je bila uspešna.",
-      organization: result.rows[0]
-    });
-  } catch (error) {
-    if (keycloakId) {
-      try {
-        await deleteKeycloakUser(keycloakId);
-      } catch (deleteError) {
-        console.error(
-          "Brisanje računa iz Keycloaka ni uspelo:",
-          deleteError.message
-        );
-      }
-    }
-
-    console.error("Napaka pri registraciji organizacije:", {
-      status: error.response?.status,
-      url: error.config?.url,
-      method: error.config?.method,
-      data: error.response?.data
-    });
-
-    if (
-      error.code === "23505" ||
-      error.response?.status === 409
-    ) {
-      return res.status(409).json({
-        message: "Račun s tem e-poštnim naslovom že obstaja."
-      });
-    }
-
-    res.status(500).json({
-      message: "Pri registraciji organizacije je prišlo do napake."
-    });
-  }
-});
 
 app.post(
   "/api/events",
@@ -353,7 +388,7 @@ app.post(
           registration_deadline,
           max_participants,
           status,
-          organization_keycloak_id,
+          organization_account_id,
           category_id
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, 'DRAFT', $8, $9)
@@ -451,9 +486,9 @@ app.post(
       }
 
       const userResult = await client.query(
-        `SELECT keycloak_id
+        `SELECT account_id
          FROM users
-         WHERE keycloak_id = $1`,
+         WHERE account_id = $1`,
         [userId]
       );
 
@@ -470,7 +505,7 @@ app.post(
         `SELECT id, status
          FROM registrations
          WHERE event_id = $1
-           AND user_keycloak_id = $2
+           AND user_account_id = $2
            AND status IN ('CONFIRMED', 'WAITLISTED')
          LIMIT 1`,
         [eventId, userId]
@@ -515,7 +550,7 @@ app.post(
         `SELECT id
          FROM registrations
          WHERE event_id = $1
-           AND user_keycloak_id = $2
+           AND user_account_id = $2
            AND status = 'CANCELLED'
          ORDER BY id DESC
          LIMIT 1
@@ -546,7 +581,7 @@ app.post(
         result = await client.query(
           `INSERT INTO registrations (
             event_id,
-            user_keycloak_id,
+            user_account_id,
             status
           )
           VALUES ($1, $2, $3)
@@ -648,7 +683,7 @@ app.patch(
         `SELECT id, status
          FROM registrations
          WHERE event_id = $1
-           AND user_keycloak_id = $2
+           AND user_account_id = $2
            AND status IN ('CONFIRMED', 'WAITLISTED')
          FOR UPDATE`,
         [eventId, userId]
@@ -711,7 +746,7 @@ app.get(
           categories.name AS category_name
          FROM events
          JOIN categories ON events.category_id = categories.id
-         WHERE events.organization_keycloak_id = $1
+         WHERE events.organization_account_id = $1
          ORDER BY events.created_at DESC`,
         [req.user.id]
       );
@@ -745,10 +780,10 @@ app.get(
 
     try {
       const eventResult = await pool.query(
-        `SELECT id, title, location, organization_keycloak_id
+        `SELECT id, title, location, organization_account_id
          FROM events
          WHERE id = $1
-           AND organization_keycloak_id = $2`,
+           AND organization_account_id = $2`,
         [eventId, req.user.id]
       );
 
@@ -763,13 +798,13 @@ app.get(
           r.id AS registration_id,
           r.status AS registration_status,
           r.created_at AS registration_date,
-          u.keycloak_id AS user_keycloak_id,
+          u.account_id AS user_account_id,
           u.first_name,
           u.last_name,
           u.email
          FROM registrations r
          JOIN users u
-           ON r.user_keycloak_id = u.keycloak_id
+           ON r.user_account_id = u.account_id
          WHERE r.event_id = $1
          ORDER BY r.created_at ASC`,
         [eventId]
@@ -830,8 +865,8 @@ app.get(
         FROM registrations r
         JOIN events e ON r.event_id = e.id
         JOIN categories c ON e.category_id = c.id
-        JOIN organizations o ON e.organization_keycloak_id = o.keycloak_id
-        WHERE r.user_keycloak_id = $1
+        JOIN organizations o ON e.organization_account_id = o.account_id
+        WHERE r.user_account_id = $1
         ORDER BY e.start_date ASC`,
         [userId]
       );
@@ -901,7 +936,7 @@ app.get("/api/events", async (req, res) => {
        FROM events
        JOIN categories ON events.category_id = categories.id
        JOIN organizations
-         ON events.organization_keycloak_id = organizations.keycloak_id
+         ON events.organization_account_id = organizations.account_id
        WHERE ${conditions.join(" AND ")}
        ORDER BY events.start_date ASC`,
       values
@@ -937,7 +972,7 @@ app.patch(
         `SELECT id, status
          FROM events
          WHERE id = $1
-           AND organization_keycloak_id = $2`,
+           AND organization_account_id = $2`,
         [eventId, req.user.id]
       );
 
@@ -957,7 +992,7 @@ app.patch(
         `UPDATE events
          SET status = 'PUBLISHED'
          WHERE id = $1
-           AND organization_keycloak_id = $2
+           AND organization_account_id = $2
            AND status = 'DRAFT'
          RETURNING *`,
         [eventId, req.user.id]
@@ -978,6 +1013,9 @@ app.patch(
 );
 
 if (require.main === module) {
+  // Brez veljavne skrivnosti za podpisovanje žetonov se strežnik ne zažene.
+  getSecret();
+
   const port = process.env.PORT || 3000;
   app.listen(port, () => {
     console.log(`EventFlow backend deluje na portu ${port}`);

@@ -1,3 +1,4 @@
+//da kontejner pripravi podatkovno bazo pred zagonom Expressa. Dockerfile jo izvede ob vsakem zagonu kontejnerja.
 const { readFile } = require('node:fs/promises');
 const { join } = require('node:path');
 const { Client } = require('pg');
@@ -11,16 +12,8 @@ async function initializeDatabase() {
     await client.connect();
     await client.query('BEGIN');
     await client.query("SELECT pg_advisory_xact_lock(hashtext('eventflow-schema'))");
+    // Shema ustvari manjkajoče tabele in doda privzete kategorije.
     await client.query(schema);
-    await client.query(`
-      INSERT INTO categories (id, name) VALUES
-        (1, 'Koncerti'), (2, 'Šport'), (3, 'Izobraževanje'), (4, 'Kultura'), (5, 'Drugo')
-      ON CONFLICT (id) DO NOTHING;
-
-      SELECT setval('categories_id_seq', GREATEST(
-        (SELECT last_value FROM categories_id_seq), (SELECT MAX(id) FROM categories)
-      ));
-    `);
     await client.query('COMMIT');
   } finally {
     await client.end();

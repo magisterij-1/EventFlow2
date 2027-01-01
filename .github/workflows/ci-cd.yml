@@ -113,7 +113,6 @@ jobs:
         working-directory: frontend
         env:
           VITE_API_URL: /api
-          VITE_KEYCLOAK_URL: ${{ vars.PRODUCTION_KEYCLOAK_URL }}
         run: npm run build
 
       - name: Prepare backend package
@@ -191,8 +190,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          KEYCLOAK_BACKEND_CLIENT_SECRET: ${{ secrets.KEYCLOAK_BACKEND_CLIENT_SECRET }}
-          PRODUCTION_KEYCLOAK_URL: ${{ vars.PRODUCTION_KEYCLOAK_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
           RENDER_OWNER_ID: ${{ vars.RENDER_OWNER_ID }}
           RENDER_REGISTRY_CREDENTIAL_ID: ${{ vars.RENDER_REGISTRY_CREDENTIAL_ID }}
           RENDER_SERVICE_NAME: ${{ vars.RENDER_SERVICE_NAME }}

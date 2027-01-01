@@ -10,3 +10,4 @@ node_modules/
 /backend/lcov.info
 /frontend/coverage/
 
+.neon

@@ -1,7 +1,10 @@
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const { after, before, beforeEach, test } = require("node:test");
-const axios = require("axios");
+
+process.env.JWT_SECRET = "test-secret-that-is-at-least-32-characters";
+
+const { createToken, hashPassword } = require("../auth");
 const app = require("../server");
 const pool = require("../db");
 
@@ -15,9 +18,6 @@ before(async () => {
 });
 
 beforeEach((context) => {
-  context.mock.method(axios, "post", async () => {
-    throw new Error("Unexpected Keycloak request");
-  });
   context.mock.method(pool, "query", async () => {
     throw new Error("Unexpected PostgreSQL query");
   });
@@ -134,4 +134,108 @@ test("public events limit results to published events and apply all supplied fil
   assert.match(sql, /events\.category_id = \$2/);
   assert.match(sql, /events\.start_date::date = \$3::date/);
   assert.deepEqual(parameters, ["%Jazz%", 2, "2026-12-05"]);
+});
+
+test("participant registration stores a hashed password and returns a participant session", async () => {
+  const query = pool.query.mock;
+  query.mockImplementation(async () => ({ rows: [] }));
+
+  const result = await postJson("/api/users/register", { ...participant, email: " Ana@Example.com " });
+
+  assert.equal(result.status, 201);
+  assert.equal(result.body.user.role, "PARTICIPANT");
+  assert.equal(result.body.user.email, "ana@example.com");
+  assert.equal(typeof result.body.token, "string");
+  const [sql, parameters] = query.calls[0].arguments;
+  assert.match(sql, /INSERT INTO accounts/);
+  assert.match(sql, /INSERT INTO users/);
+  assert.match(parameters[2], /^scrypt\$/);
+  assert.ok(!parameters.includes(participant.password));
+});
+
+test("participant registration reports a duplicate email address", async () => {
+  pool.query.mock.mockImplementation(async () => {
+    throw Object.assign(new Error("duplicate key"), { code: "23505" });
+  });
+
+  const result = await postJson("/api/users/register", participant);
+
+  assert.equal(result.status, 409);
+  assert.equal(result.body.message, "Uporabnik s tem e-poštnim naslovom že obstaja.");
+});
+
+test("organization registration rejects a password shorter than eight characters", async () => {
+  const result = await postJson("/api/organizations/register", { ...organization, password: "short" });
+  assert.equal(result.status, 400);
+  assert.equal(result.body.message, "Geslo mora vsebovati vsaj 8 znakov.");
+});
+
+test("login requires an email address and a password", async () => {
+  const result = await postJson("/api/auth/login", { email: "ana@example.com" });
+  assert.equal(result.status, 400);
+  assert.equal(result.body.message, "Vnesite e-poštni naslov in geslo.");
+});
+
+test("login rejects an unknown email address", async () => {
+  pool.query.mock.mockImplementation(async () => ({ rows: [] }));
+
+  const result = await postJson("/api/auth/login", { email: "nobody@example.com", password: "test-password" });
+
+  assert.equal(result.status, 401);
+  assert.equal(result.body.message, "Napačen e-poštni naslov ali geslo.");
+});
+
+test("login rejects a wrong password and accepts the right one", async () => {
+  const account = {
+    id: "8c1f4c56-62a4-4d55-9b1a-4b7f4fd0a001",
+    email: "ana@example.com",
+    role: "PARTICIPANT",
+    password_hash: await hashPassword("test-password"),
+    first_name: "Ana",
+    last_name: "Novak"
+  };
+  pool.query.mock.mockImplementation(async () => ({ rows: [account] }));
+
+  const wrong = await postJson("/api/auth/login", { email: "ana@example.com", password: "wrong-password" });
+  assert.equal(wrong.status, 401);
+
+  const right = await postJson("/api/auth/login", { email: "ANA@example.com", password: "test-password" });
+  assert.equal(right.status, 200);
+  assert.deepEqual(right.body.user, {
+    id: account.id,
+    email: "ana@example.com",
+    role: "PARTICIPANT",
+    firstName: "Ana",
+    lastName: "Novak"
+  });
+
+  const protectedResult = await request("/api/protected", {
+    headers: { Authorization: `Bearer ${right.body.token}` }
+  });
+  assert.equal(protectedResult.status, 200);
+  assert.equal(protectedResult.body.user.id, account.id);
+  assert.deepEqual(protectedResult.body.user.roles, ["PARTICIPANT"]);
+});
+
+test("protected API rejects a token with a modified payload", async () => {
+  const token = await createToken({ id: "user-1", email: "ana@example.com", role: "PARTICIPANT" });
+  const [header, , signature] = token.split(".");
+  const forgedPayload = Buffer.from(JSON.stringify({ sub: "user-1", role: "ORGANIZER", iss: "eventflow" })).toString("base64url");
+
+  const result = await request("/api/organizer", {
+    headers: { Authorization: `Bearer ${header}.${forgedPayload}.${signature}` }
+  });
+
+  assert.equal(result.status, 401);
+});
+
+test("organizer API forbids a participant token", async () => {
+  const token = await createToken({ id: "user-1", email: "ana@example.com", role: "PARTICIPANT" });
+
+  const result = await request("/api/organizer", {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+
+  assert.equal(result.status, 403);
+  assert.equal(result.body.message, "Za dostop nimate ustreznih pravic.");
 });

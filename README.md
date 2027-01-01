@@ -15,7 +15,7 @@ Obiskovalcem omogoča pregledovanje in filtriranje objavljenih dogodkov, registr
 - **Frontend:** React, JavaScript, HTML, CSS
 - **Backend:** Node.js, Express
 - **Podatkovna baza:** PostgreSQL
-- **Avtentikacija in upravljanje uporabnikov:** Keycloak
+- **Avtentikacija:** lastna prijava v Expressu z žetoni JWT in gesli, zgoščenimi s scrypt ([ADR 0006](docs/adr/0006-lastna-avtentikacija-jwt.md))
 - **Komunikacija:** REST API
 - **Razvojno okolje:** Docker, Docker Compose
 
@@ -72,7 +72,7 @@ V korenski mapi projekta se nahaja `.env.example`, iz katere ustvarimo `.env`:
 cp .env.example .env
 ```
 
-V datoteki nastavimo gesla za PostgreSQL podatkovni bazi in administratorski račun Keycloaka.
+V datoteki nastavimo ime, uporabnika in geslo podatkovne baze PostgreSQL.
 
 V mapi `backend` se nahaja še druga datoteka `.env.example`, iz katere ustvarimo backendovo `.env`:
 
@@ -81,11 +81,18 @@ cd backend
 cp .env.example .env
 ```
 
-V njej so nastavitve za povezavo backenda s Keycloakom. Vrednost `KEYCLOAK_BACKEND_CLIENT_SECRET` dopolnimo s Client Secretom, ki ga pridobimo pri nastavitvi backend clienta v Keycloaku.
+V njej nastavimo:
+
+- `DATABASE_URL` – povezovalni URL baze z enakimi podatki kot v korenski `.env`,
+- `JWT_SECRET` – naključno skrivnost z vsaj 32 znaki, s katero backend podpisuje prijavne žetone. Ustvarimo jo z ukazom:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
 Datoteki `.env` vsebujeta občutljive podatke in se ne shranjujeta v Git repozitorij.
 
-### 4. Zagon Docker storitev
+### 4. Zagon podatkovne baze
 
 Vrnemo se v korensko mapo projekta:
 
@@ -99,95 +106,27 @@ Zaženemo Docker Desktop in nato v korenski mapi projekta izvedemo:
 docker compose up -d
 ```
 
-Ukaz zažene naslednje storitve:
+Ukaz zažene podatkovno bazo **PostgreSQL** za aplikacijo EventFlow. Stanje preverimo z ukazom `docker compose ps`.
 
-- **PostgreSQL** – podatkovna baza za aplikacijo EventFlow.
-- **PostgreSQL za Keycloak** – podatkovna baza za shranjevanje podatkov Keycloaka.
-- **Keycloak** – storitev za registracijo, prijavo in upravljanje uporabnikov.
-
-Stanje storitev preverimo z ukazom:
+Nato ustvarimo tabele in privzete kategorije:
 
 ```bash
-docker compose ps
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < backend/database/schema.sql
 ```
 
-### 5. Začetna nastavitev Keycloaka
+V PowerShellu uporabimo:
 
-Keycloakova administracijska konzola je dostopna na naslovu:
+```powershell
+Get-Content backend/database/schema.sql -Encoding utf8 | docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
 
-[http://localhost:8081](http://localhost:8081)
+Ukaz lahko varno izvedemo večkrat, saj ustvari samo manjkajoče tabele in kategorije.
 
-Za prijavo uporabimo administratorsko uporabniško ime in geslo iz korenske datoteke `.env` (`KEYCLOAK_ADMIN` in `KEYCLOAK_ADMIN_PASSWORD`).
+> Če imamo še bazo iz različice s Keycloakom (stolpci `keycloak_id`), jo najprej izbrišemo z `docker compose down -v` in nato ponovimo oba ukaza. Računov iz Keycloaka ni mogoče prenesti, zato se uporabniki registrirajo znova.
 
-#### Ustvarjanje realma
+Uporabniški računi se ustvarijo z registracijo v aplikaciji. Udeleženec izbere **Registracija → Udeleženec**, organizacija pa **Registracija → Organizacija**.
 
-V Keycloakovi administracijski konzoli ustvarimo nov realm z imenom `EventFlow`.
-
-#### Ustvarjanje uporabniških vlog
-
-V razdelku **Realm roles** ustvarimo naslednje vloge:
-
-- `PARTICIPANT` – registriran uporabnik, ki se lahko prijavlja na dogodke.
-- `ORGANIZER` – organizator, ki lahko ustvarja in upravlja dogodke.
-- `ADMIN` – administrator aplikacije.
-
-Vlogo `PARTICIPANT` dodamo med privzete vloge (`default-roles-eventflow`), da jo prejmejo novi registrirani uporabniki.
-
-#### Omogočanje registracije
-
-V razdelku **Realm settings → Login** omogočimo:
-
-- User registration
-- Email as username
-- Forgot password
-
-#### Nastavitev prijavne teme
-
-Projekt vsebuje lastno Keycloak temo `eventflow`, ki je shranjena v mapi:
-
-`keycloak/themes/eventflow/`
-
-Mapa s temami je priklopljena v Keycloakov Docker vsebnik.
-
-V Keycloaku odpremo **Realm settings → Themes** in pri možnosti **Login theme** izberemo `eventflow`. Spremembe shranimo.
-
-#### Ustvarjanje frontend clienta
-
-V razdelku **Clients** ustvarimo nov client z naslednjimi nastavitvami:
-
-- Client type: `OpenID Connect`
-- Client ID: `eventflow-frontend`
-- Client authentication: Off
-- Standard flow: On
-- Direct access grants: Off
-- Implicit flow: Off
-
-Nastavimo še naslove:
-
-- Root URL: `http://localhost:5173`
-- Home URL: `http://localhost:5173`
-- Valid redirect URIs: `http://localhost:5173/*`
-- Valid post logout redirect URIs: `http://localhost:5173/*`
-- Web origins: `http://localhost:5173`
-
-Ta client uporablja frontend aplikacija za prijavo in registracijo uporabnikov.
-
-#### Ustvarjanje backend clienta
-
-V razdelku **Clients** ustvarimo še drugi client:
-
-- Client type: `OpenID Connect`
-- Client ID: `eventflow-backend`
-- Client authentication: On
-- Service accounts roles: On
-- Standard flow: Off
-- Direct access grants: Off
-
-V zavihku **Credentials** pridobimo Client Secret in ga vpišemo v `backend/.env` kot vrednost `KEYCLOAK_BACKEND_CLIENT_SECRET`.
-
-Backend client uporablja aplikacija za strežniško upravljanje uporabnikov v Keycloaku. Njegovemu service accountu dodelimo potrebne pravice za upravljanje uporabnikov v razdelku **Service account roles**.
-
-### 6. Zagon backenda
+### 5. Zagon backenda
 
 V terminalu se premaknemo v mapo `backend`:
 
@@ -211,7 +150,7 @@ Backend je dostopen na naslovu:
 
 [http://localhost:3000](http://localhost:3000)
 
-### 7. Zagon frontenda
+### 6. Zagon frontenda
 
 V novem terminalu se premaknemo v mapo `frontend`:
 
@@ -235,7 +174,7 @@ React aplikacija je dostopna na naslovu:
 
 [http://localhost:5173](http://localhost:5173)
 
-### 8. Ustavitev Docker storitev
+### 7. Ustavitev Docker storitev
 
 Za ustavitev Docker storitev v korenski mapi projekta uporabimo:
 

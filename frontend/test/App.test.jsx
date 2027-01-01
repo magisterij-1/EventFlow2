@@ -1,24 +1,11 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
-import keycloak from '../src/keycloak'
-
-vi.mock('../src/keycloak', () => ({
-  default: {
-    authenticated: false,
-    token: undefined,
-    tokenParsed: undefined,
-    login: vi.fn(),
-    register: vi.fn(),
-  },
-}))
 
 const fetchMock = vi.fn()
 
 beforeEach(() => {
-  keycloak.authenticated = false
-  keycloak.token = undefined
-  keycloak.tokenParsed = undefined
+  localStorage.clear()
   vi.clearAllMocks()
   fetchMock.mockReset().mockResolvedValue({ ok: true, json: async () => ({ events: [] }) })
   vi.stubGlobal('fetch', fetchMock)
@@ -37,24 +24,77 @@ function openDiscover() {
   fireEvent.click(screen.getByRole('button', { name: 'Odkrij dogodke' }))
 }
 
-function signInAs(role) {
-  keycloak.authenticated = true
-  keycloak.token = 'test-token'
-  keycloak.tokenParsed = { given_name: 'Ana', realm_access: { roles: [role] } }
+function createToken(expiresInSeconds = 3600) {
+  const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + expiresInSeconds }))
+  return `header.${payload}.signature`
+}
+
+function signInAs(role, token = createToken()) {
+  localStorage.setItem('eventflow.session', JSON.stringify({
+    token,
+    user: { id: 'user-1', email: 'ana@example.com', role, firstName: 'Ana' },
+  }))
 }
 
 describe('Account navigation', () => {
-  it('opens Keycloak login from the sign-in button', () => {
+  it('signs in with the login form and shows the participant navigation', async () => {
+    const token = createToken()
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ token, user: { id: 'user-1', email: 'ana@example.com', role: 'PARTICIPANT', firstName: 'Ana' } }),
+    })
+
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Prijava' }))
-    expect(keycloak.login).toHaveBeenCalledOnce()
+    fireEvent.change(screen.getByLabelText('E-poštni naslov'), { target: { value: 'ana@example.com' } })
+    fireEvent.change(screen.getByLabelText('Geslo'), { target: { value: 'test-password' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Prijavi se' }))
+
+    const navbar = within(screen.getByRole('banner'))
+    expect(await navbar.findByRole('button', { name: 'Moje prijave' })).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/auth\/login$/),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ email: 'ana@example.com', password: 'test-password' }),
+      }),
+    )
+    expect(JSON.parse(localStorage.getItem('eventflow.session')).token).toBe(token)
   })
 
-  it('opens Keycloak registration after choosing a participant account', () => {
+  it('shows the error returned for wrong credentials', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ message: 'Napačen e-poštni naslov ali geslo.' }),
+    })
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Prijava' }))
+    fireEvent.change(screen.getByLabelText('E-poštni naslov'), { target: { value: 'ana@example.com' } })
+    fireEvent.change(screen.getByLabelText('Geslo'), { target: { value: 'wrong-password' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Prijavi se' }))
+
+    expect(await screen.findByText('Napačen e-poštni naslov ali geslo.')).toBeTruthy()
+    expect(localStorage.getItem('eventflow.session')).toBeNull()
+  })
+
+  it('registers a participant with the registration form', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ token: createToken(), user: { id: 'user-1', email: 'ana@example.com', role: 'PARTICIPANT', firstName: 'Ana' } }),
+    })
+
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Registracija' }))
     fireEvent.click(screen.getByRole('button', { name: /udeleženec/i }))
-    expect(keycloak.register).toHaveBeenCalledOnce()
+    fireEvent.change(screen.getByLabelText('Ime'), { target: { value: 'Ana' } })
+    fireEvent.change(screen.getByLabelText('Priimek'), { target: { value: 'Novak' } })
+    fireEvent.change(screen.getByLabelText('E-poštni naslov'), { target: { value: 'ana@example.com' } })
+    fireEvent.change(screen.getByLabelText('Geslo'), { target: { value: 'test-password' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ustvari račun' }))
+
+    await waitFor(() => expect(screen.getByText('Ana')).toBeTruthy())
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/users\/register$/)
   })
 
   it('opens account selection from the registration link and clears the query parameter', () => {
@@ -75,19 +115,32 @@ describe('Account navigation', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('shows participant registrations and syncs the profile with a bearer token', () => {
+  it('ignores an expired session', () => {
+    signInAs('PARTICIPANT', createToken(-60))
+    render(<App />)
+    expect(screen.getByRole('button', { name: 'Prijava' })).toBeTruthy()
+    expect(localStorage.getItem('eventflow.session')).toBeNull()
+  })
+
+  it('logs out and clears the stored session', () => {
     signInAs('PARTICIPANT')
     render(<App />)
-    const navbar = within(screen.getByRole('banner'))
-    expect(navbar.getByRole('button', { name: 'Moje prijave' })).toBeTruthy()
-    expect(navbar.queryByRole('button', { name: 'Ustvari dogodek' })).toBeNull()
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringMatching(/\/users\/me$/),
+    fireEvent.click(screen.getByRole('button', { name: 'Odjava' }))
+    expect(screen.getByRole('button', { name: 'Prijava' })).toBeTruthy()
+    expect(localStorage.getItem('eventflow.session')).toBeNull()
+  })
+
+  it('sends the stored bearer token when loading participant registrations', async () => {
+    signInAs('PARTICIPANT', 'stored-token.' + createToken().split('.')[1] + '.signature')
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ registrations: [] }) })
+    render(<App />)
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Moje prijave' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/registrations\/my$/),
       expect.objectContaining({
-        method: 'POST',
-        headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
+        headers: expect.objectContaining({ Authorization: expect.stringMatching(/^Bearer stored-token\./) }),
       }),
-    )
+    ))
   })
 })
 
