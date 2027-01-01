@@ -56,7 +56,7 @@ async function startDeploy(imagePath) {
   if (existing) {
     const repository = (image) => image?.replace(/@[^/]+$|:[^/]+$/, '');
     if (existing.type !== 'web_service' || repository(existing.imagePath) !== repository(imagePath)) {
-      throw new Error('The Render service name already belongs to a different deployment source');
+      throw new Error(`Render service ${name} (${existing.type}, ${existing.imagePath}) does not match the image ${imagePath}`);
     }
     // Nastavitve storitve se ujemajo s skrivnostmi okolja production tudi po njihovi rotaciji.
     await render(`/services/${existing.id}/env-vars`, 'PUT', envVars);

@@ -200,8 +200,11 @@ jobs:
           node deploy/render-production.mjs --check-config
           docker load --input "$RUNNER_TEMP/eventflow-production-image/image.tar.gz"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA"
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="$repository:$GITHUB_SHA"
           docker tag "eventflow-production:$GITHUB_SHA" "$image"
           docker push "$image"
-          export RENDER_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")"
+          # RepoDigests lahko vsebuje tudi lokalno ime slike, zato izberemo digest iz GHCR.
+          RENDER_IMAGE="$(docker image inspect --format '{{join .RepoDigests "\n"}}' "$image" | grep -m1 "^$repository@")"
+          export RENDER_IMAGE
           node deploy/render-production.mjs
