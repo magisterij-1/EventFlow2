@@ -34,7 +34,11 @@ async function render(path, method = 'GET', body) {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(30000)
   });
-  if (!response.ok) throw new Error(`Render API ${method} ${path} returned HTTP ${response.status}`);
+  if (!response.ok) {
+    // Render razlog zavrnitve vrne v polju message, zato ga izpišemo v dnevnik.
+    const error = await response.json().catch(() => null);
+    throw new Error(`Render API ${method} ${path} returned HTTP ${response.status}: ${error?.message || 'no error message'}`);
+  }
   return response.json();
 }
 
