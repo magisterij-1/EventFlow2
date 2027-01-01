@@ -239,3 +239,78 @@ test("organizer API forbids a participant token", async () => {
   assert.equal(result.status, 403);
   assert.equal(result.body.message, "Za dostop nimate ustreznih pravic.");
 });
+
+
+const EXPORT_PATH = "/api/events/42/registrations/export";
+
+async function authorization(role, id = "org-1") {
+  const token = await createToken({ id, email: "org@example.com", role });
+  return { headers: { Authorization: `Bearer ${token}` } };
+}
+
+test("registration export returns a CSV attachment for the organizer's own event", async () => {
+  const query = pool.query.mock;
+  query.mockImplementation(async (sql) => ({
+    rows: sql.includes("FROM registrations")
+      ? [{
+          first_name: "Žan",
+          last_name: "Novak",
+          email: "zan@example.com",
+          registration_status: "WAITLISTED",
+          registration_date: new Date("2026-12-05T17:30:00Z")
+        }]
+      : [{ id: 42 }]
+  }));
+
+  const response = await fetch(new URL(EXPORT_PATH, baseUrl), await authorization("ORGANIZER"));
+  // response.text() odstrani BOM, zato preverimo surove bajte.
+  const body = Buffer.from(await response.arrayBuffer()).toString("utf8");
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "text/csv; charset=utf-8");
+  assert.equal(
+    response.headers.get("content-disposition"),
+    "attachment; filename=udelezenci-dogodek-42.csv"
+  );
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(
+    body,
+    "\uFEFFIme;Priimek;E-pošta;Status;Datum prijave\r\n" +
+      "Žan;Novak;zan@example.com;Čakalni seznam;2026-12-05 18:30\r\n"
+  );
+  assert.deepEqual(query.calls[0].arguments[1], [42, "org-1"]);
+});
+
+test("registration export requires a token", async () => {
+  const result = await request(EXPORT_PATH);
+  assert.equal(result.status, 401);
+});
+
+test("registration export forbids a participant token", async () => {
+  const result = await request(EXPORT_PATH, await authorization("PARTICIPANT"));
+  assert.equal(result.status, 403);
+});
+
+test("registration export rejects an invalid event ID", async () => {
+  const result = await request("/api/events/abc/registrations/export", await authorization("ORGANIZER"));
+  assert.equal(result.status, 400);
+  assert.equal(result.body.message, "Neveljaven ID dogodka.");
+});
+
+test("registration export does not read registrations of another organizer's event", async () => {
+  const query = pool.query.mock;
+  query.mockImplementation(async () => ({ rows: [] }));
+
+  const result = await request(EXPORT_PATH, await authorization("ORGANIZER", "org-2"));
+
+  assert.equal(result.status, 404);
+  assert.equal(result.body.message, "Dogodek ne obstaja ali pa ga niste ustvarili vi.");
+  assert.equal(query.callCount(), 1);
+  assert.deepEqual(query.calls[0].arguments[1], [42, "org-2"]);
+});
+
+test("registration export hides database error details", async () => {
+  const result = await request(EXPORT_PATH, await authorization("ORGANIZER"));
+  assert.equal(result.status, 500);
+  assert.deepEqual(result.body, { message: "Pri izvozu prijav je prišlo do napake." });
+});

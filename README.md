@@ -43,6 +43,37 @@ Združitev v `main` zahteva uspešen `lint`, teste za frontend in backend ter us
 
 Nameščena aplikacija je dostopna na [eventflow-production.onrender.com](https://eventflow-production.onrender.com). Prvo nalaganje lahko traja približno minuto, ker Render brezplačno storitev ob neaktivnosti ustavi. Zgodovina namestitev je v [okolju `production`](https://github.com/magisterij-1/EventFlow2/deployments/activity_log?environments_filter=production). Nastavitve so opisane v [navodilih za produkcijsko namestitev](docs/08-produkcijska-namestitev.md).
 
+## Agentno programiranje
+
+Projekt je pripravljen za delo s kodirnim agentom [Claude Code](https://code.claude.com/docs). Agent v repozitoriju najde navodila, postopke, omejitve in dostop do brskalnika.
+
+### Zagon agenta
+
+1. Namestimo Claude Code ([navodila](https://code.claude.com/docs/en/setup)) ali razširitev Claude Code za VS Code in se prijavimo.
+2. V mapah `backend` in `frontend` izvedemo `npm ci`, da agent lahko zažene lint in teste.
+3. V korenski mapi projekta zaženemo `claude` ali odpremo Claude Code v VS Code.
+4. Ob prvem zagonu odobrimo strežnik MCP `playwright`. Njegovo stanje preverimo z ukazom `/mcp`. Za delovanje potrebuje Google Chrome, žetonov ali gesel pa ne.
+
+Za preizkus v brskalniku mora teči še aplikacija, kot je opisano v [lokalnem zagonu](#lokalni-zagon-projekta).
+
+### Datoteke za agenta
+
+| Datoteka | Namen |
+| --- | --- |
+| [AGENTS.md](AGENTS.md) | glavna navodila: ukazi, struktura, konvencije, obvezna preverjanja in omejitve |
+| [CLAUDE.md](CLAUDE.md) | Claude Code prek nje prebere `AGENTS.md` |
+| [.claude/skills/nova-api-pot](.claude/skills/nova-api-pot/SKILL.md) | postopek za novo pot API-ja s predlogo kode |
+| [.claude/skills/pisanje-testov](.claude/skills/pisanje-testov/SKILL.md) | konvencije in vzorci za teste |
+| [.claude/skills/pisanje-adr](.claude/skills/pisanje-adr/SKILL.md) | postopek in predloga za arhitekturne odločitve |
+| [.claude/settings.json](.claude/settings.json) | dovoljeni, pogojni in prepovedani ukazi ter vklop hooka |
+| [.claude/hooks/lint-changed.mjs](.claude/hooks/lint-changed.mjs) | po urejanju datoteke zažene ESLint in napake vrne agentu |
+| [.mcp.json](.mcp.json) | strežnik Playwright MCP za preizkus aplikacije v brskalniku |
+| [docs/specs/](docs/specs/) | specifikacija, načrt in naloge za posamezno funkcionalnost |
+
+### Potek dela
+
+Novo funkcionalnost razvijemo v ločeni veji po korakih: specifikacija (`spec.md`), načrt (`plan.md`), ki ga pregleda človek, naloge (`tasks.md`), implementacija s testi in pull request. Prvi primer je [izvoz udeležencev v CSV](docs/specs/001-izvoz-udelezencev-csv/spec.md).
+
 ## Lokalni zagon projekta
 
 ### 1. Predpogoji

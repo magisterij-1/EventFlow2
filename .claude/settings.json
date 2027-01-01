@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(npm run lint)",
+      "Bash(npm test)",
+      "Bash(npm run test:coverage)",
+      "Bash(npm run build)",
+      "PowerShell(npm run lint)",
+      "PowerShell(npm test)",
+      "PowerShell(npm run test:coverage)",
+      "PowerShell(npm run build)"
+    ],
+    "ask": [
+      "Edit(/backend/database/**)",
+      "Edit(/.github/workflows/**)",
+      "Edit(/deploy/**)",
+      "Edit(/docker-compose.yml)",
+      "Edit(/**/.env.example)",
+      "Edit(/**/package.json)",
+      "Edit(/**/package-lock.json)",
+      "Edit(/docs/adr/**)",
+      "Bash(git push *)",
+      "Bash(docker compose down *)",
+      "PowerShell(git push *)",
+      "PowerShell(docker compose down *)"
+    ],
+    "deny": [
+      "Read(/**/.env)",
+      "Read(/**/.env.local)",
+      "Read(/**/.env.*.local)",
+      "Read(/**/.env.development)",
+      "Read(/**/.env.production)",
+      "Read(/**/*.pem)",
+      "Read(/**/*.key)",
+      "Read(~/.ssh/**)",
+      "Edit(/**/.env)",
+      "Edit(/**/.env.local)",
+      "Edit(/**/.env.*.local)",
+      "Edit(/**/.env.development)",
+      "Edit(/**/.env.production)",
+      "Edit(/**/*.pem)",
+      "Edit(/**/*.key)",
+      "Bash(rm -rf *)",
+      "Bash(rm -fr *)",
+      "Bash(rm -r -f *)",
+      "Bash(rm -f -r *)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git reset --hard*)",
+      "Bash(git clean -f*)",
+      "PowerShell(Remove-Item * -Recurse*)",
+      "PowerShell(Remove-Item -Recurse*)",
+      "PowerShell(git push --force*)",
+      "PowerShell(git push -f*)",
+      "PowerShell(git push * --force*)",
+      "PowerShell(git push * -f*)",
+      "PowerShell(git reset --hard*)",
+      "PowerShell(git clean -f*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/lint-changed.mjs\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1801,6 +1801,10 @@ a {
   gap: 12px;
 }
 
+.export-registrations-button {
+  align-self: flex-end;
+}
+
 .event-registration-card {
   display: flex;
   align-items: center;

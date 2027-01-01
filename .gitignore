@@ -11,3 +11,7 @@ node_modules/
 /frontend/coverage/
 
 .neon
+
+# Osebne nastavitve agenta in izpisi Playwright MCP
+.claude/settings.local.json
+.playwright-mcp/
