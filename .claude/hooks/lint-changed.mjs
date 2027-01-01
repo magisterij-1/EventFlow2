@@ -26,11 +26,11 @@ const filePath = JSON.parse(input).tool_input?.file_path
 // 2. Preskoči datoteke, ki niso JavaScript (npr. .md in .css).
 if (!filePath || !/\.(js|jsx|cjs|mjs)$/.test(filePath)) process.exit(0)
 
-// 3. Ugotovi, ali je datoteka v mapi backend ali frontend.
+// 3. Ugotovi, ali je datoteka v mapi backend, frontend ali mcp-server.
 // Vsaka ima svoj ESLint in svoja pravila, drugih map ne preverjamo.
 const file = path.resolve(root, filePath)
 const [packageName] = path.relative(root, file).split(path.sep)
-if (!['backend', 'frontend'].includes(packageName) || !existsSync(file)) process.exit(0)
+if (!['backend', 'frontend', 'mcp-server'].includes(packageName) || !existsSync(file)) process.exit(0)
 
 // 4. Poišči ESLint tega paketa. Če manjka, agentu povej, kako ga namesti.
 const cwd = path.join(root, packageName)

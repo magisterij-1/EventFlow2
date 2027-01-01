@@ -9,6 +9,7 @@ node_modules/
 /backend/dist/
 /backend/lcov.info
 /frontend/coverage/
+/mcp-server/lcov.info
 
 .neon
 
