@@ -38,7 +38,7 @@
 - `dogodek_id` – tuji ključ na dogodek
 - `datum_prijave` – datum in ura prijave
 - `status` – potrjena, čakalna lista ali odpovedana
-- `mesto_na_cakalni_listi` – zaporedno mesto na čakalni listi
+- `mesto_na_cakalni_listi` – zaporedno mesto na čakalni listi; v bazi ni shranjeno, izračuna se iz časa prijave
 
 ## 5. Kategorija (Category)
 

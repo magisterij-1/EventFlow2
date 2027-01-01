@@ -1312,6 +1312,15 @@ function App() {
                               {formatDate(registration.registration_date)}
                             </span>
                           </div>
+
+                          {registration.registration_status === 'WAITLISTED' && (
+                            <div>
+                              <span className="event-detail-label">
+                                Mesto na čakalnem seznamu
+                              </span>
+                              <span>{registration.waitlist_position}</span>
+                            </div>
+                          )}
                         </div>
 
                         {(registration.registration_status === 'CONFIRMED' ||

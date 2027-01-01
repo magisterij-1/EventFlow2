@@ -37,8 +37,41 @@ test("organizer cannot open registrations of another organizer's event", async (
 
 - Če pot izvede več poizvedb, odgovor izberi glede na besedilo SQL (`sql.includes("FROM events")`), ne glede na vrstni red klicev.
 - `request` odgovor vedno prebere kot JSON. Za drugačno vsebino uporabi `fetch(new URL(pot, baseUrl))`.
-- Poti s transakcijo kličejo `pool.connect()`. Nadomesti ga z objektom, ki ima `query` in `release`.
 - Pri zaščiteni poti preveri primer brez žetona (401), napačno vlogo (403) in tuj dogodek (404).
+
+### Poti s transakcijo
+
+Te poti kličejo `pool.connect()` in poizvedbe izvajajo na vrnjeni povezavi. Nadomesti jo z objektom, ki ima `query` in `release`, ter si zapomni izvedene poizvedbe:
+
+```js
+test("a failed update rolls back the transaction", async (context) => {
+  const queries = [];
+  const release = context.mock.fn();
+  context.mock.method(pool, "connect", async () => ({
+    release,
+    query: async (sql) => {
+      queries.push(sql);
+      if (sql.includes("FROM events")) return { rows: [{ id: 42 }] };
+      if (sql.includes("UPDATE registrations")) throw new Error("database details");
+      return { rows: [{ id: 7, status: "CONFIRMED" }] };
+    }
+  }));
+
+  const result = await request("/api/events/42/cancel-registration", {
+    method: "PATCH",
+    ...await authorization("PARTICIPANT", "user-1")
+  });
+
+  assert.equal(result.status, 500);
+  assert.ok(queries.includes("ROLLBACK"));
+  assert.ok(!queries.includes("COMMIT"));
+  assert.equal(release.mock.callCount(), 1);
+});
+```
+
+- Za odpoved prijave je že pripravljena funkcija `mockCancellation`.
+- Preveri, da se povezane spremembe izvedejo pred `COMMIT`, da napaka sproži `ROLLBACK` in da se povezava vedno sprosti.
+- Nadomeščena baza SQL-a ne izvede. Razvrščanje, štetje in zaklepanje zato enkrat preveri še na začasni lokalni bazi PostgreSQL. `DATABASE_URL` nastavi izrecno v ukazu, ker `backend/.env` morda kaže na drugo bazo.
 
 ## Frontend (`frontend/test/*.test.jsx`)
 
