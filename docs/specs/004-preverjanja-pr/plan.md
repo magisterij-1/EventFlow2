@@ -13,7 +13,7 @@
 | Pregled konfiguracije agenta | nov `agent-scan.yml` | PR v `main`, ki spremeni konfiguracijo agenta | ne (glej sklop 3) |
 | Skladnost s specifikacijami in ADR-ji | nov skill `pregled-skladnosti` | na zahtevo, po združitvi PR-ja | ne |
 
-Obstoječa opravila `lint`, `test`, `build` in `deploy` ostanejo nespremenjena.
+Koraki obstoječih opravil `lint`, `test`, `build` in `deploy` ostanejo nespremenjeni. Akcije v celotnem cevovodu so pripete na točen commit namesto na oznako, ker oznako lahko lastnik akcije preusmeri (najdba Semgrepa).
 
 Vsako preverjanje objavi en komentar k PR-ju in ga ob ponovnem zagonu posodobi. Dovoljenje `pull-requests: write` dobijo samo opravila, ki komentirajo. Pri PR-jih iz forkov komentarja in skrivnosti ni, rezultat je takrat v povzetku zagona.
 
@@ -58,6 +58,8 @@ VALIDATE_ALL_CODEBASE: false
 
 **ESLint.** Uporabijo se obstoječe konfiguracije paketov z dodanima praviloma `complexity` in `no-empty` brez izjeme za `catch`. Neuporabljene spremenljivke in nedosegljivo kodo že pokrivajo priporočena pravila. Meja kompleksnosti je 25, kolikor ima zdaj najzahtevnejša pot v `server.js`. Komponenta `App` ima 93, zato zanjo velja izjema s to vrednostjo: ne sme se povečati, razdelitev komponente pa je ločena naloga.
 
+MegaLinter ESLint vklopi samo, če je konfiguracija v korenu. Zato je dodan `eslint.config.mjs`, ki hkrati preverja skripte v `deploy/`, `.github/` in `.claude/hooks/`. Pred zagonom se namestijo paketi vseh štirih map, ker konfiguracije uporabljajo njihove vtičnike.
+
 **jscpd.** Prag je 3 %, zdaj je podvojenih 2,23 % vrstic. Izločeni so `node_modules`, `dist`, `coverage`, datoteke lock, poročila in dokumentacija.
 
 **Bližnjice agentov.** Lastna pravila v `.semgrep/`, vsako s primerom, ki ga mora zaznati:
@@ -69,7 +71,7 @@ VALIDATE_ALL_CODEBASE: false
 
 **Varnost.** Semgrep uporabi še nabore `p/javascript`, `p/react`, `p/nodejs`, `p/expressjs`, `p/jwt` in `p/owasp-top-ten`. Trivy pade pri ranljivostih stopnje HIGH in CRITICAL, tudi v razvojnih odvisnostih.
 
-`npm audit` zdaj javi kritično ranljivost v backendu (`cross-spawn`) ter dve kritični in eno visoko v frontendu (`cross-spawn`, `vite`, `js-yaml`). Preverjanje bi zato padlo takoj. Odpravi jih `npm audit fix`, predvidoma samo s spremembo obeh `package-lock.json`.
+`npm audit` zdaj javi kritično ranljivost v backendu (`cross-spawn`) ter dve kritični in eno visoko v frontendu (`cross-spawn`, `vite`, `js-yaml`). Preverjanje bi zato padlo takoj. Odpravi jih `npm audit fix`, spremenita se samo obe datoteki `package-lock.json`.
 
 ## 3. Varnostni pregled konfiguracije agenta
 

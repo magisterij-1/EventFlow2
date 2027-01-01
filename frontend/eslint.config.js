@@ -23,11 +23,18 @@ export default [
     rules: {
       ...js.configs.recommended.rules,
       ...reactHooks.configs.recommended.rules,
+      complexity: ['error', 25],
+      'no-empty': ['error', { allowEmptyCatch: false }],
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
       'react-refresh/only-export-components': [
         'warn',
         { allowConstantExport: true },
       ],
     },
+  },
+  {
+    // Komponenta App združuje vse poglede. Meja je njena trenutna vrednost, da se ne povečuje več.
+    files: ['src/App.jsx'],
+    rules: { complexity: ['error', 93] },
   },
 ]

@@ -1,0 +1,11 @@
+# Ta datoteka nadomesti privzeti seznam Semgrepa, ki izloči tudi teste.
+# Testi morajo ostati v pregledu, ker v njih iščemo test.skip in test.only.
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+megalinter-reports/
+
+# Namerno napačni primeri za lastna pravila.
+.semgrep/
