@@ -4,7 +4,7 @@ EventFlow je spletna aplikacija za organizacijo dogodkov in prijave nanje. Front
 
 ## Ukazi
 
-Potreben je Node.js 24. Frontend in backend sta ločena paketa npm, v korenu ni `package.json`.
+Potreben je Node.js 24. Backend, frontend in `mcp-server/` so ločeni paketi npm, v korenu ni `package.json`.
 
 | Namen | Backend (v mapi `backend/`) | Frontend (v mapi `frontend/`) |
 | --- | --- | --- |
@@ -14,6 +14,8 @@ Potreben je Node.js 24. Frontend in backend sta ločena paketa npm, v korenu ni 
 | Testi | `npm test` | `npm test` |
 | Pokritost | `npm run test:coverage` | `npm run test:coverage` |
 | Gradnja | `npm run build` | `npm run build` |
+
+V `mcp-server/` delujejo `npm ci`, `npm run lint`, `npm test` in `npm run test:coverage`, gradnje nima. Strežnik zažene agent sam prek `.mcp.json`.
 
 Bazo zaženi v korenu z `docker compose up -d`. Za zagon backenda morata obstajati `.env` in `backend/.env`; pripravi ju uporabnik po [README.md](README.md). Testi ne potrebujejo ne baze ne datotek `.env`.
 
@@ -28,6 +30,7 @@ Bazo zaženi v korenu z `docker compose up -d`. Za zagon backenda morata obstaja
 - `frontend/src/App.jsx` – vsi pogledi aplikacije, izbira jih stanje `organizerView`
 - `frontend/src/auth.js` – seja v `localStorage`
 - `frontend/test/` – testi z Vitest in Testing Library
+- `mcp-server/` – strežnik MCP, prek katerega agent uporablja API: `server.js` (orodja in vir), `api.js` (prijava in klici)
 - `deploy/`, `.github/workflows/` – produkcijska slika in cevovod CI/CD
 - `docs/` – dokumentacija
 
@@ -35,7 +38,7 @@ Bazo zaženi v korenu z `docker compose up -d`. Za zagon backenda morata obstaja
 
 - **Nova funkcionalnost:** uporabniška zgodba in njeni kriteriji v [docs/05-uporabniske-zgodbe.md](docs/05-uporabniske-zgodbe.md), nato njena mapa v `docs/specs/`, če obstaja.
 - **Delo s podatki:** `backend/database/schema.sql`. Zasnovo pojasnjuje [docs/03-podatkovni-model.md](docs/03-podatkovni-model.md); če se razlikujeta, velja `schema.sql`.
-- **Sprememba tehnologije, avtentikacije ali arhitekture:** najprej odločitve v [docs/adr/](docs/adr/). Veljajo [0002](docs/adr/0002-postgresql.md), [0004](docs/adr/0004-docker-compose.md), [0005](docs/adr/0005-nodejs-express.md) in [0006](docs/adr/0006-lastna-avtentikacija-jwt.md). Spring Boot (0001) in Keycloak (0003) sta nadomeščena.
+- **Sprememba tehnologije, avtentikacije ali arhitekture:** najprej odločitve v [docs/adr/](docs/adr/). Veljajo [0002](docs/adr/0002-postgresql.md), [0004](docs/adr/0004-docker-compose.md), [0005](docs/adr/0005-nodejs-express.md), [0006](docs/adr/0006-lastna-avtentikacija-jwt.md) in [0007](docs/adr/0007-streznik-mcp.md). Spring Boot (0001) in Keycloak (0003) sta nadomeščena.
 - **Videz vmesnika:** [docs/06-wireframes.md](docs/06-wireframes.md).
 - **Namestitev:** [docs/08-produkcijska-namestitev.md](docs/08-produkcijska-namestitev.md).
 
@@ -45,7 +48,7 @@ Bazo zaženi v korenu z `docker compose up -d`. Za zagon backenda morata obstaja
 
 Splošno:
 - Imena v kodi so angleška, besedila za uporabnika in komentarji slovenski.
-- Sledi slogu datoteke, ki jo urejaš. Backend uporablja CommonJS, dvojne narekovaje in podpičja. Frontend uporablja module ES, enojne narekovaje in nima podpičij.
+- Sledi slogu datoteke, ki jo urejaš. Backend uporablja CommonJS, dvojne narekovaje in podpičja. Frontend in `mcp-server/` uporabljata module ES, enojne narekovaje in nimata podpičij.
 - Ne dodajaj knjižnic, če zadostuje obstoječa koda ali vgrajen modul Node.js.
 
 Backend:
@@ -62,6 +65,10 @@ Frontend:
 - Vsak klic API-ja ima stanje nalaganja in prikaz napake. Ob nedosegljivem strežniku `fetch` vrže `TypeError` z angleškim besedilom, zato ga zamenjaj s slovenskim (vzorec je `handleExportRegistrations`).
 - Elementi morajo imeti dostopno ime (`label`, besedilo gumba), ker jih testi iščejo po vlogi in oznaki.
 
+Strežnik MCP:
+- Kliče samo obstoječi API, nikoli baze. Ob spremembi odgovora API-ja preveri še `mcp-server/server.js`.
+- Orodje ima opis, shemo `zod` in test. Osebnih podatkov udeležencev ne vrača. Na standardni izhod ne piši, ker je namenjen protokolu.
+
 Git:
 - Delaj v ločeni veji (`feat/`, `fix/`, `docs/`, `ci/`), v `main` samo prek pull requesta.
 - Sporočilo commita je v slovenščini in v velelniku, npr. »Dodaj izvoz udeležencev«.
@@ -77,6 +84,10 @@ Git:
 ## Preizkus v brskalniku (MCP)
 
 `.mcp.json` vsebuje strežnik Playwright MCP, ki za delovanje potrebuje nameščen Google Chrome. Z njim po spremembi vmesnika preizkusi spremenjeni tok na lokalni aplikaciji (`http://localhost:5173`). Uporabljaj samo izmišljene testne račune, produkcijske aplikacije ne spreminjaj.
+
+## Uporaba aplikacije (MCP)
+
+Strežnik `eventflow` iz `.mcp.json` ponuja orodja za delo z dogodki, opisana v [mcp-server/README.md](mcp-server/README.md). Dogodek objavi samo, če uporabnik to zahteva. V produkcijski aplikaciji ustvarjaj dogodke samo na izrecno zahtevo uporabnika.
 
 ## Samo z izrecno potrditvijo uporabnika
 

@@ -36,8 +36,8 @@ Projektna dokumentacija je na voljo v mapi [docs/](docs/).
 GitHub Actions zažene cevovod ob pull requestu v `main` in ob pushu na `main`.
 Združitev v `main` zahteva uspešen `lint`, teste za frontend in backend ter uspešen `build`.
 
-- **`lint`** preveri kodo frontenda in backenda z ESLint.
-- **`test`** zažene teste za oba dela aplikacije in objavi poročili o pokritosti.
+- **`lint`** preveri kodo frontenda, backenda in strežnika MCP z ESLint.
+- **`test`** zažene teste za oba dela aplikacije in strežnik MCP ter objavi poročila o pokritosti.
 - **`build`** po uspešnih testih zgradi frontend, backend in produkcijsko Docker sliko ter objavi artefakte.
 - **`deploy`** po uspešnih preverjanjih ob pushu na `main` prenese že zgrajeno sliko in jo namesti na Render v okolje `production`.
 
@@ -50,9 +50,10 @@ Projekt je pripravljen za delo s kodirnim agentom [Claude Code](https://code.cla
 ### Zagon agenta
 
 1. Namestimo Claude Code ([navodila](https://code.claude.com/docs/en/setup)) ali razširitev Claude Code za VS Code in se prijavimo.
-2. V mapah `backend` in `frontend` izvedemo `npm ci`, da agent lahko zažene lint in teste.
+2. V mapah `backend`, `frontend` in `mcp-server` izvedemo `npm ci`, da agent lahko zažene lint, teste in strežnik MCP.
 3. V korenski mapi projekta zaženemo `claude` ali odpremo Claude Code v VS Code.
 4. Ob prvem zagonu odobrimo strežnik MCP `playwright`. Njegovo stanje preverimo z ukazom `/mcp`. Za delovanje potrebuje Google Chrome, žetonov ali gesel pa ne.
+5. Če naj agent uporablja tudi EventFlow, pripravimo račun in odobrimo strežnik `eventflow` po navodilih v [mcp-server/README.md](mcp-server/README.md).
 
 Za preizkus v brskalniku mora teči še aplikacija, kot je opisano v [lokalnem zagonu](#lokalni-zagon-projekta).
 
@@ -67,7 +68,8 @@ Za preizkus v brskalniku mora teči še aplikacija, kot je opisano v [lokalnem z
 | [.claude/skills/pisanje-adr](.claude/skills/pisanje-adr/SKILL.md) | postopek in predloga za arhitekturne odločitve |
 | [.claude/settings.json](.claude/settings.json) | dovoljeni, pogojni in prepovedani ukazi ter vklop hooka |
 | [.claude/hooks/lint-changed.mjs](.claude/hooks/lint-changed.mjs) | po urejanju datoteke zažene ESLint in napake vrne agentu |
-| [.mcp.json](.mcp.json) | strežnik Playwright MCP za preizkus aplikacije v brskalniku |
+| [.mcp.json](.mcp.json) | strežnika MCP: `playwright` za preizkus v brskalniku in `eventflow` za uporabo aplikacije |
+| [mcp-server/](mcp-server/README.md) | strežnik MCP, prek katerega agent išče, ustvarja in objavlja dogodke |
 | [docs/specs/](docs/specs/) | specifikacija, načrt in naloge za posamezno funkcionalnost |
 
 ### Potek dela

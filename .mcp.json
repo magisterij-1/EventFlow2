@@ -3,6 +3,10 @@
     "playwright": {
       "command": "npx",
       "args": ["-y", "@playwright/mcp@0.0.88", "--headless", "--isolated"]
+    },
+    "eventflow": {
+      "command": "node",
+      "args": ["mcp-server/index.js"]
     }
   }
 }
