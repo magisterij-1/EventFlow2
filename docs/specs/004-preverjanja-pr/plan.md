@@ -79,6 +79,7 @@ Ločen `agent-scan.yml` s filtrom `paths`: `.mcp.json`, `.claude/**`, `AGENTS.md
 
 - **Strežniki MCP se ne zaženejo.** Način `--ci` po dokumentaciji zahteva `--dangerously-run-mcp-servers`, česar naloga ne dovoli. Zato se uporabi `scan --json` brez obeh zastavic, o uspehu pa odloči kratka skripta, ki prebere poročilo. Posledica je, da opisi orodij MCP niso pregledani, skilli in konfiguracija pa so.
 - **Neuspel pregled ni uspeh.** Če skener ne vrne veljavnega poročila (npr. dnevna omejitev brezplačnega računa - brezplačni račun Snyk ima omejeno število pregledov na dan), opravilo pade z razlago. Izjema je pričakovano sporočilo, da strežnik ni bil zagnan.
+- **Prag.** Opravilo pade pri visokih in kritičnih tveganjih (ocena 600 ali več od 1000). Nižja samo izpiše v komentarju. Pade tudi, če v poročilu manjka kateri od skillov.
 - `SNYK_TOKEN` je GitHub Secret, različica skenerja je pripeta. Snyku se pošljeta vsebina skillov in konfiguracija MCP.
 - Preverjanje ni med obveznimi: workflow, ki ga filter `paths` preskoči, bi kot obvezen za vedno čakal in blokiral združitev.
 
