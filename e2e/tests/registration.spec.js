@@ -59,6 +59,6 @@ test('first waitlisted participant gets the seat after a confirmed participant c
 
   await secondPage.reload()
   await openMyRegistrations(secondPage)
-  await expect(eventCard(secondPage, event.title).getByText('Odpovedana')).toBeVisible()
+  await expect(eventCard(secondPage, event.title).getByText('Potrjena prijava')).toBeVisible()
   await secondContext.close()
 })
