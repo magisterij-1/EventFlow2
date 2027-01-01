@@ -16,3 +16,7 @@ node_modules/
 # Osebne nastavitve agenta in izpisi Playwright MCP
 .claude/settings.local.json
 .playwright-mcp/
+
+# E2E-testi
+/e2e/test-results/
+/e2e/playwright-report/

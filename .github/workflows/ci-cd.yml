@@ -171,6 +171,96 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  e2e:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    services:
+      # Začasna baza z enakimi podatki kot lokalni ukaz db:start v e2e/package.json.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e
+          POSTGRES_DB: eventflow_e2e
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U e2e -d eventflow_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            e2e/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install E2E dependencies
+        working-directory: e2e
+        run: npm ci
+
+      - name: Lint E2E tests
+        working-directory: e2e
+        run: npm run lint
+
+      - name: Install browser
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: Build frontend
+        working-directory: e2e
+        run: npm run build:app
+
+      - name: Run E2E tests
+        id: tests
+        working-directory: e2e
+        run: npm test
+
+      - name: Upload videos of failed tests
+        id: videos
+        if: ${{ failure() && steps.tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: eventflow-e2e-failures
+          path: e2e/test-results/
+          if-no-files-found: warn
+
+      - name: Write summary
+        if: ${{ !cancelled() }}
+        working-directory: e2e
+        env:
+          ARTIFACT_URL: ${{ steps.videos.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node summary.js | tee "$RUNNER_TEMP/e2e-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # PR iz forka nima pravice za komentiranje, zato je takrat rezultat samo v povzetku zagona.
+      - name: Comment on pull request
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node .github/scripts/pr-comment.mjs e2e "$RUNNER_TEMP/e2e-summary.md"
+
   deploy:
     needs: [lint, test, build]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && success()
