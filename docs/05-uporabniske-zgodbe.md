@@ -166,6 +166,7 @@ Kot registrirani uporabnik želim prejemati e-poštna obvestila o pomembnih spre
 
 - **Povezana funkcionalnost:** Izvoz seznama udeležencev
 - **Uporabniška vloga:** Organizator
+- **Specifikacija:** [001 – Izvoz udeležencev v CSV](specs/001-izvoz-udelezencev-csv/spec.md)
 
 **Uporabniška zgodba:**
 

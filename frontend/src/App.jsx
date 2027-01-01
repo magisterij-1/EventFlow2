@@ -64,6 +64,8 @@ function App() {
   const [eventRegistrationsLoading, setEventRegistrationsLoading] = useState(false)
   const [eventRegistrationsMessage, setEventRegistrationsMessage] = useState('')
   const [eventRegistrationsError, setEventRegistrationsError] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
 
   const [myRegistrations, setMyRegistrations] = useState([])
   const [myRegistrationsLoading, setMyRegistrationsLoading] = useState(false)
@@ -389,7 +391,47 @@ function App() {
     }
   }
 
+  const handleExportRegistrations = async () => {
+    setIsExporting(true)
+    setExportError('')
+
+    try {
+      const response = await fetch(
+        `${API_URL}/events/${selectedEvent.id}/registrations/export`,
+        {
+          headers: {
+            Authorization: `Bearer ${session?.token}`
+          }
+        }
+      )
+
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(data.message || 'Izvoz prijav ni uspel.')
+      }
+
+      // Navadna povezava ne pošlje žetona, zato prenos sprožimo
+      // z začasno povezavo na že prejeto datoteko.
+      const fileUrl = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = fileUrl
+      link.download = `udelezenci-dogodek-${selectedEvent.id}.csv`
+      link.click()
+      URL.revokeObjectURL(fileUrl)
+    } catch (error) {
+      // Ob nedosegljivem strežniku fetch vrže TypeError z angleškim besedilom.
+      setExportError(
+        error instanceof TypeError
+          ? 'Strežnik ni dosegljiv. Poskusi znova.'
+          : error.message
+      )
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
   const handleOpenEventRegistrations = (event) => {
+    setExportError('')
     setSelectedEvent(event)
     setOrganizerView('eventRegistrations')
     setRegistrationView('closed')
@@ -1374,6 +1416,20 @@ function App() {
                       </div>
                     ) : (
                       <div className="event-registrations-list">
+                        <button
+                          className="button button-primary export-registrations-button"
+                          onClick={handleExportRegistrations}
+                          disabled={isExporting}
+                        >
+                          {isExporting ? 'Pripravljanje ...' : 'Izvozi CSV'}
+                        </button>
+
+                        {exportError && (
+                          <div className="form-message form-error" role="alert">
+                            {exportError}
+                          </div>
+                        )}
+
                         {eventRegistrations.map(registration => (
                           <article
                             className="event-registration-card"

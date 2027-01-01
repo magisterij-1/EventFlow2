@@ -215,3 +215,115 @@ describe('Event discovery', () => {
     expect(await screen.findByText('Pri pridobivanju dogodkov je prišlo do napake.')).toBeTruthy()
   })
 })
+
+describe('Registration export', () => {
+  const event = { id: 42, title: 'Jazz večer', location: 'Maribor', status: 'PUBLISHED', max_participants: 10 }
+  const registration = {
+    registration_id: 1,
+    registration_status: 'CONFIRMED',
+    registration_date: '2026-12-05T17:30:00Z',
+    first_name: 'Žan',
+    last_name: 'Novak',
+    email: 'zan@example.com',
+  }
+  const blob = new Blob(['csv'])
+  const downloads = []
+
+  beforeEach(() => {
+    downloads.length = 0
+    // jsdom teh funkcij nima.
+    URL.createObjectURL = vi.fn(() => 'blob:export')
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+      downloads.push({ href: this.href, name: this.download })
+    })
+  })
+
+  afterEach(() => {
+    delete URL.createObjectURL
+    delete URL.revokeObjectURL
+  })
+
+  async function openRegistrations(registrations, exportResponse) {
+    fetchMock.mockImplementation(async (url) => {
+      if (url.endsWith('/registrations/export')) {
+        if (exportResponse instanceof Error) throw exportResponse
+        return exportResponse
+      }
+      if (url.endsWith('/registrations')) {
+        return { ok: true, json: async () => ({ event, registrations }) }
+      }
+      return { ok: true, json: async () => ({ events: [event] }) }
+    })
+    signInAs('ORGANIZER')
+    render(<App />)
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Moji dogodki' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Pregled prijav' }))
+  }
+
+  it('downloads the CSV file of the selected event', async () => {
+    await openRegistrations([registration], { ok: true, blob: async () => blob })
+    fireEvent.click(await screen.findByRole('button', { name: 'Izvozi CSV' }))
+
+    await waitFor(() => expect(downloads).toEqual([
+      { href: 'blob:export', name: 'udelezenci-dogodek-42.csv' },
+    ]))
+    const [url, options] = fetchMock.mock.lastCall
+    expect(url).toMatch(/\/events\/42\/registrations\/export$/)
+    expect(options.headers.Authorization).toMatch(/^Bearer header\./)
+    expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:export')
+  })
+
+  it('disables the button while the file is being prepared', async () => {
+    let finish
+    const pending = new Promise((resolve) => { finish = resolve })
+    await openRegistrations([registration], pending)
+    fireEvent.click(await screen.findByRole('button', { name: 'Izvozi CSV' }))
+
+    expect((await screen.findByRole('button', { name: 'Pripravljanje ...' })).disabled).toBe(true)
+    finish({ ok: true, blob: async () => blob })
+    expect((await screen.findByRole('button', { name: 'Izvozi CSV' })).disabled).toBe(false)
+  })
+
+  it('shows an export error and keeps the registrations visible', async () => {
+    await openRegistrations([registration], {
+      ok: false,
+      json: async () => ({ message: 'Pri izvozu prijav je prišlo do napake.' }),
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Izvozi CSV' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Pri izvozu prijav je prišlo do napake.')
+    expect(screen.getByRole('heading', { name: 'Žan Novak' })).toBeTruthy()
+    expect(downloads).toEqual([])
+  })
+
+  it('shows a Slovenian message when the server cannot be reached', async () => {
+    await openRegistrations([registration], new TypeError('Failed to fetch'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Izvozi CSV' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Strežnik ni dosegljiv. Poskusi znova.')
+  })
+
+  it('clears the export error when registrations are opened again', async () => {
+    await openRegistrations([registration], {
+      ok: false,
+      json: async () => ({ message: 'Pri izvozu prijav je prišlo do napake.' }),
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Izvozi CSV' }))
+    await screen.findByRole('alert')
+
+    fireEvent.click(screen.getByRole('button', { name: /Nazaj na moje dogodke/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Pregled prijav' }))
+
+    expect(await screen.findByRole('button', { name: 'Izvozi CSV' })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('does not offer an export when there are no registrations', async () => {
+    await openRegistrations([])
+
+    expect(await screen.findByRole('heading', { name: 'Še ni prijavljenih udeležencev.' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Izvozi CSV' })).toBeNull()
+  })
+})

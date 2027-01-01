@@ -15,6 +15,8 @@ const {
   verifyPasswordOrDummy
 } = require("./auth");
 
+const { registrationsToCsv } = require("./csv");
+
 const app = express();
 const pool = require("./db");
 
@@ -833,6 +835,67 @@ app.get(
 
       return res.status(500).json({
         message: "Pri pridobivanju prijav na dogodek je prišlo do napake."
+      });
+    }
+  }
+);
+
+
+app.get(
+  "/api/events/:id/registrations/export",
+  authenticateToken,
+  requireRole("ORGANIZER"),
+  async (req, res) => {
+    const eventId = Number(req.params.id);
+
+    if (!Number.isInteger(eventId) || eventId <= 0) {
+      return res.status(400).json({
+        message: "Neveljaven ID dogodka."
+      });
+    }
+
+    try {
+      const eventResult = await pool.query(
+        `SELECT id
+         FROM events
+         WHERE id = $1
+           AND organization_account_id = $2`,
+        [eventId, req.user.id]
+      );
+
+      if (eventResult.rows.length === 0) {
+        return res.status(404).json({
+          message: "Dogodek ne obstaja ali pa ga niste ustvarili vi."
+        });
+      }
+
+      const registrationsResult = await pool.query(
+        `SELECT
+          u.first_name,
+          u.last_name,
+          u.email,
+          r.status AS registration_status,
+          r.created_at AS registration_date
+         FROM registrations r
+         JOIN users u
+           ON r.user_account_id = u.account_id
+         WHERE r.event_id = $1
+         ORDER BY r.created_at ASC, r.id ASC`,
+        [eventId]
+      );
+
+      const csv = registrationsToCsv(registrationsResult.rows);
+
+      // Datoteka vsebuje osebne podatke, zato naj se ne shranjuje v predpomnilnik.
+      res.set("Cache-Control", "no-store");
+      res.attachment(`udelezenci-dogodek-${eventId}.csv`);
+
+      return res.status(200).type("text/csv").send(csv);
+    } catch (error) {
+      console.error("Napaka pri izvozu prijav:", error);
+
+      return res.status(500).json({
+        message: "Pri izvozu prijav je prišlo do napake."
       });
     }
   }
