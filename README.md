@@ -34,14 +34,46 @@ Projektna dokumentacija je na voljo v mapi [docs/](docs/).
 ## CI/CD
 
 GitHub Actions zažene cevovod ob pull requestu v `main` in ob pushu na `main`.
-Združitev v `main` zahteva uspešen `lint`, teste za frontend in backend ter uspešen `build`.
+Združitev v `main` zahteva uspešne `lint`, teste vseh treh paketov, `build`, `e2e` in `megalinter`.
 
 - **`lint`** preveri kodo frontenda, backenda in strežnika MCP z ESLint.
 - **`test`** zažene teste za oba dela aplikacije in strežnik MCP ter objavi poročila o pokritosti.
 - **`build`** po uspešnih testih zgradi frontend, backend in produkcijsko Docker sliko ter objavi artefakte.
+- **`e2e`** ob pull requestu v brskalniku preizkusi pet glavnih uporabniških tokov. Videoposnetke neuspelih testov naloži kot artefakt.
+- **`megalinter`** ob pull requestu preveri kakovost in varnost kode.
 - **`deploy`** po uspešnih preverjanjih ob pushu na `main` prenese že zgrajeno sliko in jo namesti na Render v okolje `production`.
 
 Nameščena aplikacija je dostopna na [eventflow-production.onrender.com](https://eventflow-production.onrender.com). Prvo nalaganje lahko traja približno minuto, ker Render brezplačno storitev ob neaktivnosti ustavi. Zgodovina namestitev je v [okolju `production`](https://github.com/magisterij-1/EventFlow2/deployments/activity_log?environments_filter=production). Nastavitve so opisane v [navodilih za produkcijsko namestitev](docs/08-produkcijska-namestitev.md).
+
+### Preverjanja pull requesta
+
+Izidi so v komentarjih k pull requestu, ki se ob vsakem zagonu posodobijo.
+
+| Preverjanje | Kaj preveri | Nastavitve |
+| --- | --- | --- |
+| E2E-testi | registracijo in prijavo, objavo dogodka, prijavo na dogodek, čakalno listo ter izvoz CSV | [e2e/](e2e/) |
+| ESLint | napake, neuporabljeno in preveč kompleksno kodo v spremenjenih datotekah | `eslint.config.js` v paketih in [eslint.config.mjs](eslint.config.mjs) za skripte |
+| jscpd | delež podvojene kode, največ 3 % | [.jscpd.json](.jscpd.json) |
+| Semgrep | nove varnostne težave in bližnjice agentov: prazen `catch`, preskočene teste, nedokončano kodo in nepojasnjen izklop linterja | [.semgrep/rules.yml](.semgrep/rules.yml) |
+| Trivy | visoke in kritične ranljivosti v odvisnostih vseh paketov | [.mega-linter.yml](.mega-linter.yml) |
+| Snyk Agent Scan | tveganja v skillih in konfiguraciji MCP | [agent-scan.yml](.github/workflows/agent-scan.yml) |
+
+ESLint, jscpd, Semgrep in Trivy zažene MegaLinter. Snyk Agent Scan se zažene samo, če se spremeni konfiguracija agenta, zato ni med obveznimi preverjanji. Potrebuje GitHub Secret `SNYK_TOKEN`, strežnikov MCP pa ne zažene. Odločitve so pojasnjene v [načrtu](docs/specs/004-preverjanja-pr/plan.md).
+
+### Lokalni zagon E2E-testov
+
+Potrebujemo zagnan Docker Desktop ter nameščene pakete v mapah `backend` in `frontend`. V mapi `e2e` izvedemo:
+
+```bash
+npm ci
+npx playwright install chromium
+npm run build:app
+npm run db:start
+npm test
+npm run db:stop
+```
+
+Testi uporabljajo svojo začasno bazo na vratih 55432, zato razvojne baze ne spremenijo. Po spremembi frontenda ponovimo `npm run build:app`.
 
 ## Agentno programiranje
 
@@ -66,6 +98,7 @@ Za preizkus v brskalniku mora teči še aplikacija, kot je opisano v [lokalnem z
 | [.claude/skills/nova-api-pot](.claude/skills/nova-api-pot/SKILL.md) | postopek za novo pot API-ja s predlogo kode |
 | [.claude/skills/pisanje-testov](.claude/skills/pisanje-testov/SKILL.md) | konvencije in vzorci za teste |
 | [.claude/skills/pisanje-adr](.claude/skills/pisanje-adr/SKILL.md) | postopek in predloga za arhitekturne odločitve |
+| [.claude/skills/pregled-skladnosti](.claude/skills/pregled-skladnosti/SKILL.md) | primerjava združenega pull requesta s specifikacijami in ADR-ji ([primer poročila](docs/specs/004-preverjanja-pr/pregled-skladnosti-pr-14.md)) |
 | [.claude/settings.json](.claude/settings.json) | dovoljeni, pogojni in prepovedani ukazi ter vklop hooka |
 | [.claude/hooks/lint-changed.mjs](.claude/hooks/lint-changed.mjs) | po urejanju datoteke zažene ESLint in napake vrne agentu |
 | [.mcp.json](.mcp.json) | strežnika MCP: `playwright` za preizkus v brskalniku in `eventflow` za uporabo aplikacije |
