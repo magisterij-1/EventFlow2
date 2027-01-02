@@ -1,0 +1,70 @@
+# Pravila za pogoste bližnjice pri razvoju z agenti.
+# Primeri so v rules.js, pravila preveri ukaz: semgrep --test .semgrep
+rules:
+  - id: swallowed-error
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      Blok catch napako pogoltne. Napako obravnavaj, zapiši v dnevnik ali vrzi naprej.
+      Komentar v praznem bloku ni obravnava napake.
+    pattern-either:
+      - pattern: try { ... } catch { }
+      - pattern: try { ... } catch ($ERROR) { }
+      - pattern: try { ... } catch { } finally { ... }
+      - pattern: try { ... } catch ($ERROR) { } finally { ... }
+      - pattern: $PROMISE.catch(() => { })
+      - pattern: $PROMISE.catch(($ERROR) => { })
+
+  - id: skipped-or-focused-test
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      Test je preskočen ali pa izklopi ostale teste. Popravi vzrok in odstrani skip, only, todo ali fixme.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $RUNNER.$MODE(...)
+              - pattern: $RUNNER.$MODE.each(...)
+              - pattern: $RUNNER.describe.$MODE(...)
+          - metavariable-regex:
+              metavariable: $RUNNER
+              regex: ^(test|it|describe|suite)$
+          - metavariable-regex:
+              metavariable: $MODE
+              regex: ^(skip|only|todo|fixme)$
+      - patterns:
+          - pattern: $RUNNER(...)
+          - metavariable-regex:
+              metavariable: $RUNNER
+              regex: ^(xit|xtest|xdescribe|fit|fdescribe)$
+      - patterns:
+          - pattern-either:
+              - pattern: '$RUNNER($NAME, { ..., skip: $VALUE, ... }, ...)'
+              - pattern: '$RUNNER($NAME, { ..., only: $VALUE, ... }, ...)'
+              - pattern: '$RUNNER($NAME, { ..., todo: $VALUE, ... }, ...)'
+          - metavariable-regex:
+              metavariable: $RUNNER
+              regex: ^(test|it|describe|suite)$
+
+  - id: unfinished-implementation
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      Implementacija ni dokončana. Dokončaj jo ali odprto delo zapiši v issue.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: throw new $ERROR($MESSAGE, ...)
+              - pattern: throw $ERROR($MESSAGE, ...)
+          - metavariable-regex:
+              metavariable: $MESSAGE
+              regex: (?i).*(not (yet )?implemented|ni (še )?implementiran|todo).*
+      - pattern-regex: (//|/\*|^\s*\*).*\b(TODO|FIXME)\b
+
+  - id: unexplained-lint-suppression
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      Pravilo linterja je izklopljeno brez razlage. Popravi kodo ali za dvema vezajema dodaj razlog,
+      npr. eslint-disable-next-line ime-pravila -- razlog.
+    pattern-regex: eslint-disable(?!.*\s--\s+\S).*

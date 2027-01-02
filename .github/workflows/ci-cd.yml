@@ -13,11 +13,11 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -64,11 +64,11 @@ jobs:
           - package: mcp-server
             coverage-path: mcp-server/lcov.info
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -87,7 +87,7 @@ jobs:
 
       - name: Upload coverage report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eventflow-${{ matrix.package }}-coverage
           path: ${{ matrix.coverage-path }}
@@ -97,11 +97,11 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -135,14 +135,14 @@ jobs:
           cp database/schema.sql "$RUNNER_TEMP/eventflow-backend/database/"
 
       - name: Upload frontend artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eventflow-frontend
           path: frontend/dist/
           if-no-files-found: error
 
       - name: Upload backend artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eventflow-backend
           path: ${{ runner.temp }}/eventflow-backend/
@@ -164,12 +164,148 @@ jobs:
           docker save "$image" | gzip -1 > "$RUNNER_TEMP/eventflow-production-image/image.tar.gz"
 
       - name: Upload production image
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eventflow-production-image
           path: ${{ runner.temp }}/eventflow-production-image/image.tar.gz
           if-no-files-found: error
           compression-level: 0
+
+  e2e:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    services:
+      # Začasna baza z enakimi podatki kot lokalni ukaz db:start v e2e/package.json.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e
+          POSTGRES_DB: eventflow_e2e
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U e2e -d eventflow_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            e2e/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install E2E dependencies
+        working-directory: e2e
+        run: npm ci
+
+      - name: Lint E2E tests
+        working-directory: e2e
+        run: npm run lint
+
+      - name: Install browser
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: Build frontend
+        working-directory: e2e
+        run: npm run build:app
+
+      - name: Run E2E tests
+        id: tests
+        working-directory: e2e
+        run: npm test
+
+      - name: Upload videos of failed tests
+        id: videos
+        if: ${{ failure() && steps.tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eventflow-e2e-failures
+          path: e2e/test-results/
+          if-no-files-found: warn
+
+      - name: Write summary
+        if: ${{ !cancelled() }}
+        working-directory: e2e
+        env:
+          ARTIFACT_URL: ${{ steps.videos.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node summary.js | tee "$RUNNER_TEMP/e2e-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # PR iz forka nima pravice za komentiranje, zato je takrat rezultat samo v povzetku zagona.
+      - name: Comment on pull request
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node .github/scripts/pr-comment.mjs e2e "$RUNNER_TEMP/e2e-summary.md"
+
+  megalinter:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Za primerjavo z vejo main je potrebna celotna zgodovina.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            mcp-server/package-lock.json
+            e2e/package-lock.json
+
+      # Konfiguracije ESLint uporabljajo pravila in vtičnike iz svojega paketa.
+      - name: Install dependencies
+        run: |
+          for package in backend frontend mcp-server e2e; do
+            npm ci --prefix "$package" --ignore-scripts --no-audit --no-fund
+          done
+
+      - name: Run MegaLinter
+        uses: oxsecurity/megalinter/flavors/javascript@f2fe8c1cba37091848df3e524066c8c23ef353ed # v10.2.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Semgrep javi samo najdbe, ki jih v izhodišču pull requesta še ni bilo.
+          REPOSITORY_SEMGREP_ARGUMENTS: --baseline-commit ${{ github.event.pull_request.base.sha }}
+
+      - name: Upload MegaLinter reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eventflow-megalinter-reports
+          path: megalinter-reports/
+          if-no-files-found: warn
 
   deploy:
     needs: [lint, test, build]
@@ -186,11 +322,11 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: eventflow-production-image
           path: ${{ runner.temp }}/eventflow-production-image/

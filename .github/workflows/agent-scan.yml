@@ -1,0 +1,69 @@
+name: Varnostni pregled agenta
+
+# Zažene se samo, če pull request spremeni konfiguracijo agenta ali ta pregled.
+# Preverjanje zato ne sme biti obvezno: preskočen workflow bi združitev blokiral za vedno.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .mcp.json
+      - .claude/**
+      - AGENTS.md
+      - CLAUDE.md
+      - mcp-server/**
+      - .github/workflows/agent-scan.yml
+      - .github/scripts/agent-scan-summary*.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  agent-scan:
+    # PR iz forka nima dostopa do SNYK_TOKEN.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Test report evaluation
+        run: node --test .github/scripts/agent-scan-summary.test.mjs
+
+      # Brez --dangerously-run-mcp-servers in brez terminala skener strežnikov MCP ne zažene.
+      # Možnosti --ci ne uporabimo, ker zahteva njihov zagon. Izid oceni naslednji korak.
+      - name: Scan skills and MCP configuration
+        id: scan
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          code=0
+          pipx run --spec snyk-agent-scan==0.7.5 snyk-agent-scan scan --json \
+            .mcp.json .claude/skills < /dev/null > "$RUNNER_TEMP/agent-scan.json" || code=$?
+          echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Evaluate report
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SCAN_EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
+        run: |
+          code=0
+          node .github/scripts/agent-scan-summary.mjs "$RUNNER_TEMP/agent-scan.json" "$SCAN_EXIT_CODE" \
+            .claude/skills > "$RUNNER_TEMP/agent-scan.md" || code=$?
+          cat "$RUNNER_TEMP/agent-scan.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - name: Comment on pull request
+        if: ${{ !cancelled() && steps.scan.outputs.exit-code != '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node .github/scripts/pr-comment.mjs agent-scan "$RUNNER_TEMP/agent-scan.md"

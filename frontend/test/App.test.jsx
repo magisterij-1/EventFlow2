@@ -374,3 +374,5 @@ describe('Waitlist position', () => {
     expect(screen.queryByText('Mesto na čakalnem seznamu')).toBeNull()
   })
 })
+
+it.skip('DEMO preskočen test', () => {})

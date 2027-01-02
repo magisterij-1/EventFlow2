@@ -58,7 +58,8 @@
       "PowerShell(git push * --force*)",
       "PowerShell(git push * -f*)",
       "PowerShell(git reset --hard*)",
-      "PowerShell(git clean -f*)"
+      "PowerShell(git clean -f*)",
+      "mcp__playwright__browser_run_code_unsafe"
     ]
   },
   "hooks": {

@@ -9,5 +9,9 @@ export default [
       sourceType: 'module',
       globals: globals.node,
     },
+    rules: {
+      complexity: ['error', 25],
+      'no-empty': ['error', { allowEmptyCatch: false }],
+    },
   },
 ]
