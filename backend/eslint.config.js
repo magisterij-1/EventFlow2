@@ -10,5 +10,9 @@ module.exports = [
       sourceType: 'commonjs',
       globals: globals.node,
     },
+    rules: {
+      complexity: ['error', 25],
+      'no-empty': ['error', { allowEmptyCatch: false }],
+    },
   },
 ];

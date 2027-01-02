@@ -1,0 +1,44 @@
+# Analiza kode ob pull requestu v main. Zažene jo opravilo megalinter v .github/workflows/ci-cd.yml.
+# Razlaga odločitev: docs/specs/004-preverjanja-pr/plan.md
+ENABLE_LINTERS:
+  - JAVASCRIPT_ES
+  - JSX_ESLINT
+  - COPYPASTE_JSCPD
+  - REPOSITORY_SEMGREP
+  - REPOSITORY_TRIVY
+
+# Linterji, ki delajo po datotekah, dobijo samo datoteke, spremenjene glede na main.
+VALIDATE_ALL_CODEBASE: false
+DEFAULT_BRANCH: main
+DISABLE_ERRORS: false
+APPLY_FIXES: none
+PRINT_ALPACA: false
+SHOW_ELAPSED_TIME: true
+
+# ESLint za vsako datoteko poišče najbližjo konfiguracijo: paketi imajo svojo, skripte korensko.
+JAVASCRIPT_ES_CONFIG_FILE: LINTER_DEFAULT
+JAVASCRIPT_ES_CLI_LINT_MODE: list_of_files
+JAVASCRIPT_ES_FILE_EXTENSIONS: [.js, .mjs, .cjs]
+# Predloga skilla in namerno napačni primeri za Semgrep niso koda projekta.
+JAVASCRIPT_ES_FILTER_REGEX_EXCLUDE: (\.semgrep/|\.claude/skills/)
+JSX_ESLINT_CONFIG_FILE: LINTER_DEFAULT
+JSX_ESLINT_CLI_LINT_MODE: list_of_files
+
+# Prag in izjeme za podvojeno kodo so v .jscpd.json.
+COPYPASTE_JSCPD_CONFIG_FILE: .jscpd.json
+
+# Opravilo v cevovodu z baseline commitom poskrbi, da Semgrep javi samo nove najdbe.
+REPOSITORY_SEMGREP_RULESETS:
+  - .semgrep/rules.yml
+  - p/javascript
+  - p/react
+  - p/nodejs
+  - p/expressjs
+  - p/jwt
+  - p/owasp-top-ten
+
+# Odvisnosti frontenda, backenda, strežnika MCP in E2E-testov, tudi razvojne.
+REPOSITORY_TRIVY_ARGUMENTS:
+  - --severity
+  - HIGH,CRITICAL
+  - --include-dev-deps

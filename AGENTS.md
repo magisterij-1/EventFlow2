@@ -4,7 +4,7 @@ EventFlow je spletna aplikacija za organizacijo dogodkov in prijave nanje. Front
 
 ## Ukazi
 
-Potreben je Node.js 24. Backend, frontend in `mcp-server/` so ločeni paketi npm, v korenu ni `package.json`.
+Potreben je Node.js 24. Backend, frontend, `mcp-server/` in `e2e/` so ločeni paketi npm, v korenu ni `package.json`.
 
 | Namen | Backend (v mapi `backend/`) | Frontend (v mapi `frontend/`) |
 | --- | --- | --- |
@@ -17,7 +17,9 @@ Potreben je Node.js 24. Backend, frontend in `mcp-server/` so ločeni paketi npm
 
 V `mcp-server/` delujejo `npm ci`, `npm run lint`, `npm test` in `npm run test:coverage`, gradnje nima. Strežnik zažene agent sam prek `.mcp.json`.
 
-Bazo zaženi v korenu z `docker compose up -d`. Za zagon backenda morata obstajati `.env` in `backend/.env`; pripravi ju uporabnik po [README.md](README.md). Testi ne potrebujejo ne baze ne datotek `.env`.
+E2E-testi so v `e2e/` in potrebujejo Docker: `npm ci`, `npm run build:app`, `npm run db:start`, `npm test`, nato `npm run db:stop`. Ob prvi uporabi namesti še brskalnik z `npx playwright install chromium`. Po spremembi frontenda ponovi `npm run build:app`, ker testi uporabljajo zgrajeno različico.
+
+Bazo zaženi v korenu z `docker compose up -d`. Za zagon backenda morata obstajati `.env` in `backend/.env`; pripravi ju uporabnik po [README.md](README.md). Testi backenda, frontenda in strežnika MCP ne potrebujejo ne baze ne datotek `.env`.
 
 ## Struktura
 
@@ -31,6 +33,8 @@ Bazo zaženi v korenu z `docker compose up -d`. Za zagon backenda morata obstaja
 - `frontend/src/auth.js` – seja v `localStorage`
 - `frontend/test/` – testi z Vitest in Testing Library
 - `mcp-server/` – strežnik MCP, prek katerega agent uporablja API: `server.js` (orodja in vir), `api.js` (prijava in klici)
+- `e2e/` – testi uporabniških tokov s Playwrightom na začasni bazi
+- `.mega-linter.yml`, `.jscpd.json`, `.semgrep/` – analiza kode ob pull requestu
 - `deploy/`, `.github/workflows/` – produkcijska slika in cevovod CI/CD
 - `docs/` – dokumentacija
 
@@ -77,9 +81,10 @@ Git:
 
 1. Za vsako novo vedenje dodaj test, za popravek napake test, ki jo ponovi.
 2. V vsakem paketu, ki si ga spremenil, poženi `npm run lint` in `npm test`. Oba morata uspeti.
-3. Če kaj ne uspe, popravi vzrok. Testov ne briši, ne preskakuj in ne rahljaj, pravil linterja ne izklapljaj.
-4. Če se je spremenilo vedenje ali zagon, posodobi dokumentacijo.
-5. V poročilu navedi, kaj si pognal in kakšen je bil izid.
+3. Če sprememba vpliva na uporabniški tok, poženi še E2E-teste. Nov glavni tok dodaj v `e2e/tests/`.
+4. Če kaj ne uspe, popravi vzrok. Testov ne briši, ne preskakuj in ne rahljaj, pravil linterja ne izklapljaj. To velja tudi za pragove in pravila MegaLinterja.
+5. Če se je spremenilo vedenje ali zagon, posodobi dokumentacijo.
+6. V poročilu navedi, kaj si pognal in kakšen je bil izid.
 
 ## Preizkus v brskalniku (MCP)
 

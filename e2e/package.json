@@ -1,0 +1,23 @@
+{
+  "name": "eventflow-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "E2E-testi glavnih uporabniških tokov aplikacije EventFlow.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "build:app": "node build-frontend.js",
+    "db:start": "docker run --rm --detach --name eventflow-e2e-db --publish 127.0.0.1:55432:5432 --tmpfs /var/lib/postgresql/data --env POSTGRES_USER=e2e --env POSTGRES_PASSWORD=e2e --env POSTGRES_DB=eventflow_e2e postgres:17",
+    "db:stop": "docker stop eventflow-e2e-db",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
+    "eslint": "^10.17.0",
+    "globals": "^16.5.0"
+  }
+}
